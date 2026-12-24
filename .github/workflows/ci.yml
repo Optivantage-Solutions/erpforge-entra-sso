@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+name: CI
+
+on:
+  push:
+    branches: ["20.0"]
+  pull_request:
+    branches: ["20.0"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: pytest + ruff
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test tools
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet pytest ruff requests cryptography
+
+      - name: Ruff
+        run: ruff check .
+
+      - name: Pytest
+        run: python -m pytest -q erpforge_entra_sso/tests
+
+      - name: Check Apps Store assets
+        run: |
+          set -euo pipefail
+          test -f erpforge_entra_sso/static/description/icon.png
+          test -f erpforge_entra_sso/static/description/banner.png
+          test -f erpforge_entra_sso/static/description/index.html
+          test -f LICENSE
+          test -f erpforge_entra_sso/LICENSE
+          python - <<'PY'
+          import ast
+          m = ast.literal_eval(open("erpforge_entra_sso/__manifest__.py", encoding="utf-8").read())
+          assert m["version"] == "20.0.1.0.0", m["version"]
+          assert m["price"] == 0.0
+          assert m["license"] == "Other OSI approved licence"
+          assert m["depends"] == ["base", "web", "auth_signup"]
+          assert "external_dependencies" not in m
+          print("manifest ok:", m["name"])
+          PY

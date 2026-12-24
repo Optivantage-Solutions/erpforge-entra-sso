@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<odoo>
+    <template id="login_entra_sso" inherit_id="web.login" name="ErpForge Entra ID SSO Login">
+        <!-- Hide OWL saved-user switcher in strict SSO-only mode -->
+        <xpath expr="//owl-component[@name='web.user_switch']" position="attributes">
+            <attribute name="t-if">not login and (not entra_sso_only or entra_break_glass)</attribute>
+        </xpath>
+
+        <!-- Render Microsoft SSO primary card above the local login form -->
+        <xpath expr="//form[contains(@t-attf-class, 'oe_login_form')]" position="before">
+            <div t-if="entra_sso_only and not entra_break_glass" class="o_entra_sso_card text-center py-2">
+                <p class="alert alert-danger text-start" t-if="error" role="alert">
+                    <t t-out="error"/>
+                </p>
+                <p class="alert alert-success text-start" t-if="message" role="status">
+                    <t t-out="message"/>
+                </p>
+                <div class="d-grid gap-2 mt-2">
+                    <a t-att-href="entra_login_url or '/auth_entra/login'"
+                       class="btn btn-primary btn-lg d-flex align-items-center justify-content-center gap-2"
+                       role="button">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 21 21" aria-hidden="true">
+                            <rect x="1" y="1" width="9" height="9" fill="#f25022"/>
+                            <rect x="11" y="1" width="9" height="9" fill="#7fba00"/>
+                            <rect x="1" y="11" width="9" height="9" fill="#00a4ef"/>
+                            <rect x="11" y="11" width="9" height="9" fill="#ffb900"/>
+                        </svg>
+                        <span>Sign in with Microsoft</span>
+                    </a>
+                </div>
+                <p class="text-muted small mt-3 mb-0">
+                    Single sign-on is required for this workspace.
+                </p>
+            </div>
+            <div t-if="entra_sso_only and entra_break_glass" class="alert alert-warning small" role="alert">
+                <strong>Break-glass mode active:</strong> Temporary local administrator login is enabled.
+                Disable break-glass immediately after recovery.
+            </div>
+        </xpath>
+
+        <!-- Hide local email/password form when SSO-only is active and break-glass is off -->
+        <xpath expr="//form[contains(@t-attf-class, 'oe_login_form')]" position="attributes">
+            <attribute name="t-if">not entra_sso_only or entra_break_glass</attribute>
+        </xpath>
+
+        <!-- Also offer Sign in with Microsoft button when local form is visible -->
+        <xpath expr="//div[contains(@class, 'oe_login_buttons')]" position="inside">
+            <div t-if="entra_sso_enabled" class="d-grid mt-2">
+                <a t-att-href="entra_login_url or '/auth_entra/login'"
+                   class="btn btn-outline-primary d-flex align-items-center justify-content-center gap-2"
+                   role="button">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 21 21" aria-hidden="true">
+                        <rect x="1" y="1" width="9" height="9" fill="#f25022"/>
+                        <rect x="11" y="1" width="9" height="9" fill="#7fba00"/>
+                        <rect x="1" y="11" width="9" height="9" fill="#00a4ef"/>
+                        <rect x="11" y="11" width="9" height="9" fill="#ffb900"/>
+                    </svg>
+                    <span>Sign in with Microsoft</span>
+                </a>
+            </div>
+        </xpath>
+    </template>
+</odoo>

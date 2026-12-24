@@ -1,0 +1,77 @@
+# ErpForge Entra ID SSO (`erpforge_entra_sso`)
+
+Open-source (**Apache-2.0**) Odoo 20.0 Community addon for **Microsoft Entra ID OpenID Connect (OIDC) SSO-only login**.
+
+## Features
+
+- **Authorization Code Flow + PKCE (`S256`)** with one-time `state` and `nonce` stored server-side in the Odoo session.
+- **Zero extra pip dependencies**: verifies RS256 ID tokens and logout tokens directly against Entra JWKS using `cryptography` and `requests`, both preinstalled in the official Odoo 20.0 Community runtime image.
+- **Strict claim validation**: validates `iss`, `tid`, `aud`, `exp`, `nbf`, `iat`, `nonce`, and `oid`, and rejects non-`RS256` tokens (including `alg: none`).
+- **Zero auto-signup**: matches pre-provisioned active internal Odoo users by `entra_oid` (or case-insensitive `login`/`email` on first sign-in, pinning `entra_oid` immediately). Unknown or inactive users are rejected with an audit log.
+- **SSO-only mode**: blocks local password authentication in `res.users._check_credentials`, hides the local login form and saved-user switcher on `/web/login`, and disables `/web/reset_password` and `/web/signup`.
+- **CLI/SSM break-glass recovery**: disabled by default; an operator with host/container shell access can temporarily enable local password login for `admin` (`uid=2`) or an `entra_sso_exempt` user, with `WARNING` audit logs on enable, use, and disable.
+- **OIDC Back-Channel Logout**: `POST /auth_entra/backchannel_logout` validates Entra logout tokens and rotates the user's session nonce to invalidate all active Odoo sessions across workers.
+
+## Microsoft Entra ID App Registration
+
+1. In Microsoft Entra admin center -> **App registrations** -> **New registration**:
+   - **Supported account types**: Accounts in this organizational directory only (Single tenant).
+   - **Redirect URI** (Web): `https://<your-domain>/auth_entra/callback`
+2. Under **Authentication**:
+   - Enable **ID tokens** is not required for Authorization Code flow (leave implicit grant unchecked).
+   - Optional **Logout URL** (Back-Channel): `https://<your-domain>/auth_entra/backchannel_logout`
+3. Under **Certificates & secrets**: create a client secret and store it in your secrets manager (never in Odoo's database).
+4. Under **API permissions**: `openid`, `profile`, `email` (Microsoft Graph delegated).
+5. Under **Enterprise applications** -> **Properties**: set **Assignment required? = Yes** if you want to restrict sign-in to assigned Entra users/groups.
+
+## Configuration
+
+Environment variables take precedence over `ir.config_parameter`. `ERPFORGE_ENTRA_CLIENT_SECRET` is read from the environment only.
+
+| Environment Variable | `ir.config_parameter` Fallback | Required | Description |
+|---|---|---|---|
+| `ERPFORGE_ENTRA_TENANT_ID` | `erpforge_entra_sso.tenant_id` | Yes | Microsoft Entra Tenant ID (GUID) |
+| `ERPFORGE_ENTRA_CLIENT_ID` | `erpforge_entra_sso.client_id` | Yes | Entra Application (client) ID (GUID) |
+| `ERPFORGE_ENTRA_CLIENT_SECRET` | *(env only — never in DB)* | Yes | Entra client secret |
+| `ERPFORGE_ENTRA_SSO_ONLY` | `erpforge_entra_sso.sso_only` | No (`false`) | Set `true` to disable local password login, signup, and reset |
+| `ERPFORGE_ENTRA_BASE_URL` | `web.base.url` | No | Public HTTPS base URL (e.g. `https://erp.example.com`) |
+| `ERPFORGE_ENTRA_BREAK_GLASS_DISABLE` | *(none)* | No (`false`) | Set `true` to hard-disable break-glass even if DB flag is set |
+
+## Installation in ErpForge
+
+1. Copy or sync `addons/erpforge_entra_sso` into the host's extra-addons directory (default `/opt/erpforge/addons/erpforge_entra_sso`, mounted at `/mnt/extra-addons`).
+2. Set the `ERPFORGE_ENTRA_*` environment variables on the `erp` container (from AWS Secrets Manager or `.env`).
+3. Install the module:
+
+```bash
+docker compose -f /opt/erpforge/docker-compose.aws.yml exec -T erp \
+  odoo -c /etc/erp/odoo.conf -d erp -i erpforge_entra_sso --stop-after-init
+docker compose -f /opt/erpforge/docker-compose.aws.yml restart erp
+```
+
+## Break-Glass Admin Recovery (CLI / AWS SSM)
+
+Break-glass is disabled by default (`erpforge_entra_sso.break_glass_enabled = false`).
+If Microsoft Entra ID is unreachable or misconfigured, an operator with SSM/shell access can temporarily enable local password login for `admin` (`uid=2`):
+
+```bash
+# Enable break-glass (emits WARNING audit log)
+docker compose -f /opt/erpforge/docker-compose.aws.yml exec -T erp \
+  python3 /mnt/extra-addons/erpforge_entra_sso/scripts/break_glass.py enable \
+  --db erp --reason "Entra ID recovery"
+
+# Check status
+docker compose -f /opt/erpforge/docker-compose.aws.yml exec -T erp \
+  python3 /mnt/extra-addons/erpforge_entra_sso/scripts/break_glass.py status --db erp
+
+# Disable immediately after recovery
+docker compose -f /opt/erpforge/docker-compose.aws.yml exec -T erp \
+  python3 /mnt/extra-addons/erpforge_entra_sso/scripts/break_glass.py disable --db erp
+```
+
+## Running Unit Tests
+
+```bash
+pytest addons/erpforge_entra_sso/tests
+ruff check addons/erpforge_entra_sso
+```

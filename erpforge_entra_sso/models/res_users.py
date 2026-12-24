@@ -1,0 +1,264 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Odoo res.users integration for Microsoft Entra ID OIDC SSO-only login."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import logging
+import secrets
+from datetime import timedelta
+from typing import Any
+
+from odoo import _, api, fields, models
+from odoo.exceptions import AccessDenied
+
+from ..lib.config import BREAK_GLASS_PARAM, EntraConfig, load_entra_config
+from ..lib.oidc import (
+    EntraOIDCError,
+    EntraUserCandidate,
+    is_local_password_allowed,
+    match_entra_user,
+)
+
+_logger = logging.getLogger(__name__)
+_ONE_TIME_TOKEN_TTL_SECONDS = 60
+
+
+class ResUsers(models.Model):
+    _inherit = "res.users"
+
+    entra_oid = fields.Char(
+        string="Microsoft Entra Object ID",
+        index=True,
+        copy=False,
+        groups="base.group_system",
+        help="Immutable Microsoft Entra ID object identifier (oid) pinned on first SSO login.",
+    )
+    entra_sub = fields.Char(
+        string="Microsoft Entra Subject",
+        index=True,
+        copy=False,
+        groups="base.group_system",
+        help="Application-scoped Microsoft Entra ID subject (sub) for back-channel logout.",
+    )
+    entra_sso_exempt = fields.Boolean(
+        string="Entra SSO Break-Glass Exempt",
+        default=False,
+        copy=False,
+        groups="base.group_system",
+        help=(
+            "Allow this user to authenticate with a local password ONLY when "
+            "CLI/SSM break-glass mode is explicitly enabled."
+        ),
+    )
+    entra_session_nonce = fields.Char(
+        copy=False,
+        groups="base.group_system",
+    )
+    entra_login_token_hash = fields.Char(
+        copy=False,
+        groups="base.group_system",
+    )
+    entra_login_token_exp = fields.Datetime(
+        copy=False,
+        groups="base.group_system",
+    )
+
+    _entra_oid_uniq = models.Constraint(
+        "UNIQUE (entra_oid)",
+        "Microsoft Entra Object ID must be unique per user.",
+    )
+
+    def _get_session_token_fields(self):
+        return super()._get_session_token_fields() | {"entra_session_nonce"}
+
+    @api.model
+    def _entra_get_config(self, fallback_base_url: str = "") -> EntraConfig:
+        icp = self.env["ir.config_parameter"].sudo()
+        return load_entra_config(
+            get_param=icp.get_str,
+            fallback_base_url=fallback_base_url,
+        )
+
+    def _entra_issue_login_token(self) -> str:
+        """Issue a short-lived, one-time internal token for Odoo authenticate()."""
+        self.ensure_one()
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode("ascii")).hexdigest()
+        expires_at = fields.Datetime.now() + timedelta(seconds=_ONE_TIME_TOKEN_TTL_SECONDS)
+        self.sudo().write(
+            {
+                "entra_login_token_hash": token_hash,
+                "entra_login_token_exp": expires_at,
+            }
+        )
+        return raw_token
+
+    @api.model
+    def _entra_match_and_pin_user(self, claims: dict[str, Any]):
+        """Match verified Entra ID claims to an active internal Odoo user.
+
+        Never creates users. Pins entra_oid on first successful login.
+        """
+        oid = (claims.get("oid") or "").strip()
+        sub = (claims.get("sub") or "").strip()
+        emails = [
+            v.strip()
+            for v in (claims.get("preferred_username"), claims.get("email"))
+            if isinstance(v, str) and v.strip()
+        ]
+
+        domain: list[Any] = []
+        clauses: list[tuple[str, str, Any]] = []
+        if oid:
+            clauses.append(("entra_oid", "=", oid))
+        for ident in emails:
+            clauses.append(("login", "=ilike", ident))
+            clauses.append(("email", "=ilike", ident))
+
+        if not clauses:
+            raise EntraOIDCError("No usable identity claims in token.", code="user_not_found")
+
+        if len(clauses) == 1:
+            domain = clauses
+        else:
+            domain = ["|"] * (len(clauses) - 1) + clauses
+
+        records = self.sudo().with_context(active_test=False).search(domain)
+        candidates = [
+            EntraUserCandidate(
+                uid=rec.id,
+                login=rec.login or "",
+                email=rec.email or None,
+                active=bool(rec.active),
+                share=bool(rec.share),
+                entra_oid=rec.entra_oid or None,
+            )
+            for rec in records
+        ]
+
+        result = match_entra_user(claims, candidates, allow_portal_users=False)
+        user = self.sudo().browse(result.uid)
+
+        updates: dict[str, Any] = {}
+        if result.should_pin_oid:
+            updates["entra_oid"] = result.entra_oid
+            _logger.info(
+                "Entra SSO: pinned entra_oid=%s to Odoo user uid=%s login=%s on first login.",
+                result.entra_oid,
+                user.id,
+                user.login,
+            )
+        if sub and user.entra_sub != sub:
+            updates["entra_sub"] = sub
+        if not user.entra_session_nonce:
+            updates["entra_session_nonce"] = secrets.token_urlsafe(24)
+        if updates:
+            user.write(updates)
+
+        return user
+
+    @api.model
+    def _entra_invalidate_sessions_for_claims(self, claims: dict[str, Any]) -> int:
+        """Invalidate all active Odoo sessions for the user referenced in a logout token."""
+        oid = (claims.get("oid") or "").strip()
+        sub = (claims.get("sub") or "").strip()
+        clauses: list[tuple[str, str, str]] = []
+        if oid:
+            clauses.append(("entra_oid", "=", oid))
+        if sub:
+            clauses.append(("entra_sub", "=", sub))
+        if not clauses:
+            return 0
+
+        domain: list[Any] = clauses if len(clauses) == 1 else ["|"] + clauses
+        users = self.sudo().with_context(active_test=False).search(domain)
+        for user in users:
+            user.write({"entra_session_nonce": secrets.token_urlsafe(32)})
+            _logger.info(
+                "Entra SSO back-channel logout: invalidated sessions for uid=%s login=%s.",
+                user.id,
+                user.login,
+            )
+        return len(users)
+
+    def _check_credentials(self, credential, env):
+        cred_type = (
+            credential.get("type", "password") if isinstance(credential, dict) else "password"
+        )
+
+        if cred_type == "entra_oidc":
+            raw_token = credential.get("token")
+            user = self.env.user.sudo()
+            expected_hash = user.entra_login_token_hash
+            expires_at = user.entra_login_token_exp
+            # Always clear immediately so tokens are strictly one-time use.
+            user.write({"entra_login_token_hash": False, "entra_login_token_exp": False})
+            if (
+                not raw_token
+                or not isinstance(raw_token, str)
+                or not expected_hash
+                or not expires_at
+                or not user.active
+                or expires_at < fields.Datetime.now()
+            ):
+                raise AccessDenied()
+            provided_hash = hashlib.sha256(raw_token.encode("ascii")).hexdigest()
+            if not hmac.compare_digest(provided_hash, expected_hash):
+                raise AccessDenied()
+            return {
+                "uid": self.env.uid,
+                "auth_method": "entra_oidc",
+                "mfa": "skip",
+            }
+
+        if cred_type == "password":
+            config = self._entra_get_config()
+            if config.sso_only:
+                allowed = is_local_password_allowed(
+                    sso_only=True,
+                    break_glass_enabled=config.break_glass_enabled,
+                    uid=self.env.uid,
+                    entra_sso_exempt=bool(self.env.user.sudo().entra_sso_exempt),
+                )
+                if not allowed:
+                    _logger.warning(
+                        "Entra SSO-only mode blocked local password auth for uid=%s login=%s.",
+                        self.env.uid,
+                        self.env.user.sudo().login,
+                    )
+                    raise AccessDenied(
+                        _("Local password login is disabled. Please sign in with Microsoft.")
+                    )
+                _logger.warning(
+                    "Entra SSO BREAK-GLASS local password auth attempted for uid=%s login=%s.",
+                    self.env.uid,
+                    self.env.user.sudo().login,
+                )
+
+        return super()._check_credentials(credential, env)
+
+    @api.model
+    def _entra_enable_break_glass(self, reason: str = "CLI break-glass enabled") -> dict[str, Any]:
+        """Enable temporary break-glass admin password login (CLI/SSM only)."""
+        self.env["ir.config_parameter"].sudo().set_str(BREAK_GLASS_PARAM, "true")
+        _logger.warning("Entra SSO BREAK-GLASS ENABLED via CLI: %s", reason)
+        return self._entra_break_glass_status()
+
+    @api.model
+    def _entra_disable_break_glass(self) -> dict[str, Any]:
+        """Disable break-glass admin password login."""
+        self.env["ir.config_parameter"].sudo().set_str(BREAK_GLASS_PARAM, "false")
+        _logger.warning("Entra SSO BREAK-GLASS DISABLED via CLI.")
+        return self._entra_break_glass_status()
+
+    @api.model
+    def _entra_break_glass_status(self) -> dict[str, Any]:
+        config = self._entra_get_config()
+        return {
+            "is_configured": config.is_configured,
+            "sso_only": config.sso_only,
+            "break_glass_enabled": config.break_glass_enabled,
+            "redirect_uri": config.redirect_uri,
+        }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<odoo>
+    <record id="view_users_form_entra_sso" model="ir.ui.view">
+        <field name="name">res.users.form.entra.sso</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="Microsoft Entra SSO" name="entra_sso" groups="base.group_system">
+                    <group>
+                        <field name="entra_oid" readonly="1"/>
+                        <field name="entra_sso_exempt"/>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>
