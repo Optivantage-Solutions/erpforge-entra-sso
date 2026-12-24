@@ -24,6 +24,7 @@ if str(ADDON_ROOT) not in sys.path:
 from lib.config import (
     BREAK_GLASS_PARAM,
     CLIENT_ID_PARAM,
+    CLIENT_SECRET_PARAM,
     SSO_ONLY_PARAM,
     TENANT_ID_PARAM,
     EntraConfig,
@@ -587,6 +588,67 @@ def test_load_entra_config_env_precedence_and_secret_env_only():
     )
     assert cfg_locked.break_glass_enabled is False
     assert cfg_locked.is_configured is False  # no client_secret in env
+
+
+def _db_params_with_secret(secret: str | None) -> dict[str, str]:
+    params = {
+        TENANT_ID_PARAM: TENANT_ID,
+        CLIENT_ID_PARAM: CLIENT_ID,
+        SSO_ONLY_PARAM: "true",
+        "web.base.url": BASE_URL,
+    }
+    if secret is not None:
+        params[CLIENT_SECRET_PARAM] = secret
+    return params
+
+
+def test_client_secret_env_takes_precedence_over_system_parameter():
+    params = _db_params_with_secret("db-client-secret-not-real")
+    cfg = load_entra_config(
+        env={"ERPFORGE_ENTRA_CLIENT_SECRET": CLIENT_SECRET},
+        get_param=lambda k, d="": params.get(k, d),
+    )
+    assert cfg.client_secret == CLIENT_SECRET
+    assert cfg.is_configured is True
+
+
+def test_client_secret_falls_back_to_system_parameter_when_env_unset():
+    params = _db_params_with_secret("  db-client-secret-not-real  ")
+    cfg = load_entra_config(env={}, get_param=lambda k, d="": params.get(k, d))
+    assert cfg.client_secret == "db-client-secret-not-real"
+    assert cfg.is_configured is True
+
+
+def test_client_secret_falls_back_to_system_parameter_when_env_whitespace():
+    params = _db_params_with_secret("db-client-secret-not-real")
+    cfg = load_entra_config(
+        env={"ERPFORGE_ENTRA_CLIENT_SECRET": "   "},
+        get_param=lambda k, d="": params.get(k, d),
+    )
+    assert cfg.client_secret == "db-client-secret-not-real"
+    assert cfg.is_configured is True
+
+
+def test_client_secret_missing_everywhere_is_unconfigured():
+    for db_secret in (None, "", "   "):
+        params = _db_params_with_secret(db_secret)
+        cfg = load_entra_config(env={}, get_param=lambda k, d="", p=params: p.get(k, d))
+        assert cfg.client_secret == ""
+        assert cfg.is_configured is False
+    cfg_no_params = load_entra_config(env={}, get_param=None)
+    assert cfg_no_params.client_secret == ""
+    assert cfg_no_params.is_configured is False
+
+
+def test_config_repr_redacts_client_secret():
+    params = _db_params_with_secret("db-client-secret-not-real")
+    cfg = load_entra_config(env={}, get_param=lambda k, d="": params.get(k, d))
+    assert cfg.client_secret == "db-client-secret-not-real"
+    for text in (repr(cfg), str(cfg), f"{cfg}"):
+        assert "db-client-secret-not-real" not in text
+        assert "***" in text
+    empty = load_entra_config(env={}, get_param=None)
+    assert "***" not in repr(empty)
 
 
 def test_addon_manifest_and_xml_views_valid():

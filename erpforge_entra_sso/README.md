@@ -26,13 +26,13 @@ Open-source (**Apache-2.0**) Odoo 20.0 Community addon for **Microsoft Entra ID 
 
 ## Configuration
 
-Environment variables take precedence over `ir.config_parameter`. `ERPFORGE_ENTRA_CLIENT_SECRET` is read from the environment only.
+Environment variables take precedence over `ir.config_parameter`. The client secret is read from `ERPFORGE_ENTRA_CLIENT_SECRET` first and, if that is unset or blank, from the `erpforge_entra_sso.client_secret` system parameter (for hosts without custom environment variables, such as Odoo.sh). Prefer the environment variable on self-hosted servers and ErpForge. Odoo database backups include `ir.config_parameter`, so rotate the Entra secret on staging copies and after neutralization.
 
 | Environment Variable | `ir.config_parameter` Fallback | Required | Description |
 |---|---|---|---|
 | `ERPFORGE_ENTRA_TENANT_ID` | `erpforge_entra_sso.tenant_id` | Yes | Microsoft Entra Tenant ID (GUID) |
 | `ERPFORGE_ENTRA_CLIENT_ID` | `erpforge_entra_sso.client_id` | Yes | Entra Application (client) ID (GUID) |
-| `ERPFORGE_ENTRA_CLIENT_SECRET` | *(env only — never in DB)* | Yes | Entra client secret |
+| `ERPFORGE_ENTRA_CLIENT_SECRET` | `erpforge_entra_sso.client_secret` | Yes | Entra client secret (environment variable preferred; system parameter fallback for Odoo.sh) |
 | `ERPFORGE_ENTRA_SSO_ONLY` | `erpforge_entra_sso.sso_only` | No (`false`) | Set `true` to disable local password login, signup, and reset |
 | `ERPFORGE_ENTRA_BASE_URL` | `web.base.url` | No | Public HTTPS base URL (e.g. `https://erp.example.com`) |
 | `ERPFORGE_ENTRA_BREAK_GLASS_DISABLE` | *(none)* | No (`false`) | Set `true` to hard-disable break-glass even if DB flag is set |

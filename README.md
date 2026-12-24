@@ -29,7 +29,7 @@ Users sign in with their Microsoft 365 / Entra ID account. In SSO-only mode ther
    - Leave the implicit grant options (access tokens and ID tokens) unchecked. This addon uses the authorization code flow.
    - Optional **Front-channel logout URL** is not used. For back-channel logout, set the logout URL to `https://<your-odoo-domain>/auth_entra/backchannel_logout`.
    - Optional post-logout redirect: `https://<your-odoo-domain>/web/login`.
-3. Under **Certificates & secrets**, create a client secret. Store it somewhere safe; you will give it to Odoo as an environment variable (never paste it into the Odoo database or into git).
+3. Under **Certificates & secrets**, create a client secret. Store it somewhere safe; you will give it to Odoo as an environment variable or, where custom environment variables are not available (such as Odoo.sh), as a system parameter (never commit it to git).
 4. Under **API permissions**, keep the Microsoft Graph delegated permissions `openid`, `profile`, and `email`.
 5. Optional but recommended: under **Enterprise applications**, open the app, go to **Properties**, and set **Assignment required?** to **Yes**. Then assign only the users or groups who should be able to sign in to Odoo.
 
@@ -37,13 +37,13 @@ Note the **Directory (tenant) ID** and **Application (client) ID**.
 
 ## 2. Configure Odoo
 
-Environment variables take precedence over `ir.config_parameter` (Settings > Technical > System Parameters). `ERPFORGE_ENTRA_CLIENT_SECRET` is read from the environment only, so the secret is never stored in the database.
+Environment variables take precedence over `ir.config_parameter` (Settings > Technical > System Parameters). The client secret is read from `ERPFORGE_ENTRA_CLIENT_SECRET` first; if that is unset or blank, it is read from the `erpforge_entra_sso.client_secret` system parameter. On self-hosted servers and ErpForge, prefer the environment variable so the secret stays out of the database.
 
 | Environment variable | `ir.config_parameter` fallback | Required | Description |
 |---|---|---|---|
 | `ERPFORGE_ENTRA_TENANT_ID` | `erpforge_entra_sso.tenant_id` | Yes | Microsoft Entra tenant ID (GUID) |
 | `ERPFORGE_ENTRA_CLIENT_ID` | `erpforge_entra_sso.client_id` | Yes | Entra application (client) ID (GUID) |
-| `ERPFORGE_ENTRA_CLIENT_SECRET` | *(environment only, never in the DB)* | Yes | Entra client secret |
+| `ERPFORGE_ENTRA_CLIENT_SECRET` | `erpforge_entra_sso.client_secret` | Yes | Entra client secret (environment variable preferred; system parameter fallback for Odoo.sh) |
 | `ERPFORGE_ENTRA_SSO_ONLY` | `erpforge_entra_sso.sso_only` | No (`false`) | Set `true` to disable local password login, signup, and password reset |
 | `ERPFORGE_ENTRA_BASE_URL` | `web.base.url` | No | Public HTTPS base URL, e.g. `https://erp.example.com` |
 | `ERPFORGE_ENTRA_BREAK_GLASS_DISABLE` | *(none)* | No (`false`) | Set `true` to hard-disable break-glass even if the database flag is set |
@@ -84,9 +84,14 @@ Make sure `web.base.url` (or `ERPFORGE_ENTRA_BASE_URL`) is the public HTTPS addr
 
 1. Add this repository to your Odoo.sh project, either as a Git submodule or by copying the `erpforge_entra_sso` folder into your project repository, on a `20.0` branch. Odoo.sh adds every folder that contains a manifest to the addons path.
 2. Install **Entra ID SSO-Only Login** from Apps.
-3. Set the tenant ID and client ID as system parameters (`erpforge_entra_sso.tenant_id`, `erpforge_entra_sso.client_id`), and set `erpforge_entra_sso.sso_only` to `true` if you want SSO-only.
+3. Odoo.sh does not offer custom environment variables, so configure SSO with system parameters (Settings > Technical > System Parameters, with developer mode on):
+   - `erpforge_entra_sso.tenant_id`: your Entra tenant ID
+   - `erpforge_entra_sso.client_id`: your Entra application (client) ID
+   - `erpforge_entra_sso.client_secret`: your Entra client secret
+   - `erpforge_entra_sso.sso_only`: `true` if you want SSO-only
+4. Make sure `web.base.url` is your public Odoo.sh HTTPS address, and that `https://<that address>/auth_entra/callback` is registered as a redirect URI in Entra ID. Use a separate Entra app registration (or at least a separate secret) for staging.
 
-   **Limitation:** the client secret is read only from the `ERPFORGE_ENTRA_CLIENT_SECRET` environment variable, and Odoo.sh does not offer a setting for custom environment variables. Sign-in cannot complete on Odoo.sh until the secret can be supplied. Use this addon on self-hosted Odoo for now if you need it in production.
+   **Backups and staging:** Odoo.sh database backups and staging copies include `ir.config_parameter`, so they contain `erpforge_entra_sso.client_secret`. After restoring a production backup to staging, or neutralizing a database, rotate the Entra client secret there (or clear the parameter on staging). Environment variables remain the preferred way to supply the secret on self-hosted servers and ErpForge.
 
 ### Before turning on SSO-only
 

@@ -16,6 +16,7 @@ ENV_BREAK_GLASS_DISABLE = "ERPFORGE_ENTRA_BREAK_GLASS_DISABLE"
 
 TENANT_ID_PARAM = "erpforge_entra_sso.tenant_id"
 CLIENT_ID_PARAM = "erpforge_entra_sso.client_id"
+CLIENT_SECRET_PARAM = "erpforge_entra_sso.client_secret"
 SSO_ONLY_PARAM = "erpforge_entra_sso.sso_only"
 BREAK_GLASS_PARAM = "erpforge_entra_sso.break_glass_enabled"
 WEB_BASE_URL_PARAM = "web.base.url"
@@ -48,6 +49,15 @@ class EntraConfig:
     sso_only: bool
     base_url: str
     break_glass_enabled: bool
+
+    def __repr__(self) -> str:
+        """Return a debug representation with the client secret redacted."""
+        secret = "'***'" if self.client_secret else "''"
+        return (
+            f"EntraConfig(tenant_id={self.tenant_id!r}, client_id={self.client_id!r}, "
+            f"client_secret={secret}, sso_only={self.sso_only!r}, "
+            f"base_url={self.base_url!r}, break_glass_enabled={self.break_glass_enabled!r})"
+        )
 
     @property
     def is_configured(self) -> bool:
@@ -84,8 +94,11 @@ def load_entra_config(
 ) -> EntraConfig:
     """Load Entra SSO config, preferring environment variables over DB parameters.
 
-    client_secret is intentionally read from environment variables only so
-    secrets are never persisted in plaintext inside ir.config_parameter.
+    The client secret is read from ``ERPFORGE_ENTRA_CLIENT_SECRET`` first. When
+    that environment variable is unset or blank, it falls back to the
+    ``erpforge_entra_sso.client_secret`` system parameter, which lets hosts
+    without custom environment variables (such as Odoo.sh) configure SSO.
+    The secret is never included in repr or status output.
     """
     source_env = os.environ if env is None else env
 
@@ -98,6 +111,8 @@ def load_entra_config(
     tenant_id = (source_env.get(ENV_TENANT_ID) or _param(TENANT_ID_PARAM, "")).strip()
     client_id = (source_env.get(ENV_CLIENT_ID) or _param(CLIENT_ID_PARAM, "")).strip()
     client_secret = (source_env.get(ENV_CLIENT_SECRET) or "").strip()
+    if not client_secret:
+        client_secret = _param(CLIENT_SECRET_PARAM, "").strip()
 
     raw_sso_only = source_env.get(ENV_SSO_ONLY)
     if raw_sso_only is not None and raw_sso_only.strip() != "":

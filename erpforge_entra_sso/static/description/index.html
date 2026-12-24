@@ -42,7 +42,7 @@
                 <li><b>Strict claim validation</b>: issuer, tenant, audience, expiry, not-before, issued-at, nonce, and user object ID.</li>
                 <li><b>Single tenant</b>: only accounts from the Entra tenant you configure are accepted.</li>
                 <li><b>No automatic account creation</b>: only existing, active internal Odoo users can sign in. On first sign-in the user is matched by login or email and then permanently linked to their Entra object ID.</li>
-                <li><b>Client secret stays out of the database</b>: it is read only from the <code>ERPFORGE_ENTRA_CLIENT_SECRET</code> environment variable.</li>
+                <li><b>Secret handling</b>: the client secret is read from the <code>ERPFORGE_ENTRA_CLIENT_SECRET</code> environment variable first, and is never shown in logs, status output, or debug representations.</li>
                 <li><b>Safe redirects</b>: after sign-in, users are only sent to local Odoo pages.</li>
                 <li><b>Back-channel logout</b>: Microsoft logout tokens can end a user's active Odoo sessions.</li>
             </ul>
@@ -65,9 +65,11 @@
         <div class="oe_span6">
             <h3 class="oe_slogan">Simple configuration</h3>
             <p class="oe_mt32">
-                Set the tenant ID, client ID, and client secret with environment variables, or set
-                the tenant ID, client ID, and SSO-only switch as Odoo system parameters.
-                Environment variables take priority.
+                Set the tenant ID, client ID, client secret, and SSO-only switch with environment
+                variables, or as Odoo system parameters. Environment variables take priority.
+                On Odoo.sh, which has no custom environment variables, use the system parameters
+                <code>erpforge_entra_sso.tenant_id</code>, <code>erpforge_entra_sso.client_id</code>,
+                <code>erpforge_entra_sso.client_secret</code>, and <code>erpforge_entra_sso.sso_only</code>.
             </p>
             <ul>
                 <li><code>ERPFORGE_ENTRA_TENANT_ID</code></li>
@@ -86,10 +88,10 @@
         <div class="oe_span12">
             <ol class="oe_mt32">
                 <li>In Microsoft Entra ID, register a single-tenant web application with redirect URI <code>https://&lt;your-odoo-domain&gt;/auth_entra/callback</code>, create a client secret, and keep the delegated permissions <code>openid</code>, <code>profile</code>, and <code>email</code>. Optionally require user assignment and assign only the people who should use Odoo.</li>
-                <li>Install this module and configure the environment variables above. Each Odoo user must already exist, with a login equal to their Microsoft email.</li>
+                <li>Install this module and configure the settings above, with environment variables or system parameters. Each Odoo user must already exist, with a login equal to their Microsoft email.</li>
                 <li>Test <b>Sign in with Microsoft</b> with SSO-only off, confirm you can run the break-glass command, then turn SSO-only on.</li>
             </ol>
-            <p><b>Please note:</b> because the client secret is read only from an environment variable, this module needs a hosting setup where you can set environment variables for the Odoo process, such as a self-hosted server or Docker.</p>
+            <p><b>Please note:</b> works on self-hosted servers, Docker, and Odoo.sh. When the secret is stored as a system parameter, remember that database backups include it, so rotate the Entra secret on staging copies.</p>
         </div>
     </div>
 </section>
