@@ -28,7 +28,9 @@ from ..lib.oidc import (
     build_authorization_url,
     build_pkce_pair,
     exchange_authorization_code,
+    jwt_claim_names,
     sanitize_redirect_path,
+    supplement_identity_claims,
     verify_id_token,
     verify_logout_token,
 )
@@ -53,6 +55,7 @@ def _login_error_redirect(error_code: str) -> Response:
     query = urlencode({"entra_error": error_code})
     resp = request.redirect(f"/web/login?{query}", 303)
     resp.autocorrect_location_header = False
+    resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
@@ -93,6 +96,8 @@ class EntraSSOHome(Home):
                 response.qcontext["error"] = _(
                     _ERROR_MESSAGES.get(entra_error, _ERROR_MESSAGES["token_failed"])
                 )
+        if hasattr(response, "headers"):
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     @route("/web/reset_password", type="http", auth="public", website=True, sitemap=False)
@@ -151,6 +156,7 @@ class EntraSSOController(Controller):
             state=state,
             nonce=nonce,
             code_challenge=pkce.code_challenge,
+            prompt=config.prompt,
         )
         # local=False keeps the external Microsoft URL (Odoo strips scheme/host by default).
         resp = request.redirect(auth_url, 302, local=False)
@@ -220,7 +226,30 @@ class EntraSSOController(Controller):
                 expected_nonce=expected_nonce,
                 jwks_uri=config.jwks_uri,
                 jwks_cache=_JWKS_CACHE,
+                require_oid=False,
             )
+            if not (isinstance(claims.get("oid"), str) and claims.get("oid", "").strip()):
+                id_claim_names = jwt_claim_names(token_data.get("id_token"))
+                access_claim_names = jwt_claim_names(token_data.get("access_token"))
+                claims = supplement_identity_claims(
+                    claims,
+                    access_token=token_data.get("access_token"),
+                    tenant_id=config.tenant_id,
+                    jwks_uri=config.jwks_uri,
+                    jwks_cache=_JWKS_CACHE,
+                )
+                source = (
+                    "subject"
+                    if str(claims.get("oid", "")).startswith("sub:")
+                    else "access_token"
+                )
+                _logger.warning(
+                    "Entra SSO ID token had no oid claim; used %s identifier instead. "
+                    "id_token claims=%s access_token claims=%s",
+                    source,
+                    ",".join(id_claim_names),
+                    ",".join(access_claim_names),
+                )
         except EntraOIDCError as exc:
             _logger.warning("Entra SSO token verification failed (%s): %s", exc.code, exc)
             return _login_error_redirect("token_failed")

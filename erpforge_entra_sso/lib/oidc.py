@@ -125,7 +125,7 @@ def build_authorization_url(
     nonce: str,
     code_challenge: str,
     scope: str = OIDC_SCOPE,
-    prompt: str | None = None,
+    prompt: str | None = "select_account",
 ) -> str:
     """Build the Microsoft Entra ID v2.0 OIDC authorization URL with PKCE S256."""
     if not config.tenant_id or not config.client_id:
@@ -143,8 +143,11 @@ def build_authorization_url(
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
     }
-    if prompt:
-        params["prompt"] = prompt
+    # Default to select_account so Microsoft shows the account picker instead of
+    # silently reusing the browser's current Microsoft session. "none" or an
+    # empty string omits the parameter.
+    if prompt and prompt.strip() and prompt.strip().lower() != "none":
+        params["prompt"] = prompt.strip()
     return f"{config.authorize_endpoint}?{urlencode(params)}"
 
 
@@ -449,8 +452,14 @@ def verify_id_token(
     jwks_cache: JWKSCache | None = None,
     now: float | None = None,
     clock_skew: int = DEFAULT_CLOCK_SKEW_SECONDS,
+    require_oid: bool = True,
 ) -> dict[str, Any]:
-    """Verify an Entra ID OIDC ID token RS256 signature and required claims."""
+    """Verify an Entra ID OIDC ID token RS256 signature and required claims.
+
+    When ``require_oid`` is False, a missing ``oid`` claim does not fail
+    verification; the caller must then supply the object id from another
+    verified source (see ``supplement_identity_claims``).
+    """
     if not expected_nonce:
         raise EntraOIDCError("Expected nonce is required.", code="missing_nonce")
 
@@ -476,10 +485,95 @@ def verify_id_token(
         raise EntraOIDCError("Token nonce mismatch.", code="invalid_nonce")
 
     oid = claims.get("oid")
-    if not isinstance(oid, str) or not oid.strip():
+    if (not isinstance(oid, str) or not oid.strip()) and require_oid:
         raise EntraOIDCError("Token missing required oid claim.", code="missing_oid")
 
     return claims
+
+
+def jwt_claim_names(token: str | None) -> list[str]:
+    """Return the claim names (never values) of a JWT payload, for safe diagnostics."""
+    if not isinstance(token, str) or token.count(".") != 2:
+        return []
+    try:
+        _, payload, _, _ = _parse_jwt_parts(token)
+    except EntraOIDCError:
+        return []
+    return sorted(str(k) for k in payload)
+
+
+def _has_text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def supplement_identity_claims(
+    claims: dict[str, Any],
+    *,
+    access_token: str | None,
+    tenant_id: str,
+    jwks: Mapping[str, Any] | None = None,
+    jwks_uri: str | None = None,
+    jwks_cache: JWKSCache | None = None,
+    now: float | None = None,
+    clock_skew: int = DEFAULT_CLOCK_SKEW_SECONDS,
+) -> dict[str, Any]:
+    """Ensure verified ID-token claims carry a stable user identifier.
+
+    Some Entra ID tokens arrive without ``oid`` (and sometimes without
+    ``preferred_username``). The access token issued in the same token response
+    for Microsoft Graph normally carries ``oid``. When the ID token lacks
+    ``oid``, verify that access token's RS256 signature against the tenant JWKS,
+    check its tenant and expiry (the access token comes from the same token
+    response, so it belongs to the same sign-in). Then copy ``oid`` (and missing
+    ``preferred_username`` / ``email``) from it.
+
+    If no verified ``oid`` is available, fall back to the ID token ``sub``,
+    which is immutable and unique to this application. Raises
+    ``missing_oid`` only when neither identifier exists.
+    """
+    merged = dict(claims)
+    if _has_text(merged.get("oid")):
+        return merged
+
+    id_sub = merged.get("sub")
+    if isinstance(access_token, str) and access_token.count(".") == 2:
+        try:
+            _, at_claims = _verify_rs256_jwt(
+                access_token,
+                jwks=jwks,
+                jwks_uri=jwks_uri,
+                jwks_cache=jwks_cache,
+            )
+            current_time = time.time() if now is None else now
+            tid = at_claims.get("tid")
+            exp = at_claims.get("exp")
+            tenant_ok = isinstance(tid, str) and hmac.compare_digest(tid, tenant_id)
+            exp_ok = (
+                isinstance(exp, (int, float))
+                and not isinstance(exp, bool)
+                and current_time <= float(exp) + clock_skew
+            )
+            # The access token comes from the same token response as the ID token,
+            # but its sub is pairwise for the resource (Microsoft Graph), so it is
+            # not compared with the ID token sub.
+            if tenant_ok and exp_ok:
+                if _has_text(at_claims.get("oid")):
+                    merged["oid"] = str(at_claims["oid"]).strip()
+                for key in ("preferred_username", "email", "upn"):
+                    if not _has_text(merged.get(key)) and _has_text(at_claims.get(key)):
+                        merged[key] = at_claims[key]
+        except EntraOIDCError:
+            pass
+
+    if not _has_text(merged.get("oid")):
+        if _has_text(id_sub):
+            merged["oid"] = "sub:" + str(id_sub).strip()
+        else:
+            raise EntraOIDCError(
+                "Token missing required oid claim and no subject identifier.",
+                code="missing_oid",
+            )
+    return merged
 
 
 def verify_logout_token(

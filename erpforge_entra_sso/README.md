@@ -33,6 +33,7 @@ Environment variables take precedence over `ir.config_parameter`. The client sec
 | `ERPFORGE_ENTRA_TENANT_ID` | `erpforge_entra_sso.tenant_id` | Yes | Microsoft Entra Tenant ID (GUID) |
 | `ERPFORGE_ENTRA_CLIENT_ID` | `erpforge_entra_sso.client_id` | Yes | Entra Application (client) ID (GUID) |
 | `ERPFORGE_ENTRA_CLIENT_SECRET` | `erpforge_entra_sso.client_secret` | Yes | Entra client secret (environment variable preferred; system parameter fallback for Odoo.sh) |
+| `ERPFORGE_ENTRA_PROMPT` | `erpforge_entra_sso.prompt` | No | Microsoft prompt. Default `select_account` always shows the account picker. Set `login`, `consent`, or `none` (omit prompt). |
 | `ERPFORGE_ENTRA_SSO_ONLY` | `erpforge_entra_sso.sso_only` | No (`false`) | Set `true` to disable local password login, signup, and reset |
 | `ERPFORGE_ENTRA_BASE_URL` | `web.base.url` | No | Public HTTPS base URL (e.g. `https://erp.example.com`) |
 | `ERPFORGE_ENTRA_BREAK_GLASS_DISABLE` | *(none)* | No (`false`) | Set `true` to hard-disable break-glass even if DB flag is set |

@@ -40,8 +40,10 @@ from lib.oidc import (
     compute_s256_challenge,
     exchange_authorization_code,
     is_local_password_allowed,
+    jwt_claim_names,
     match_entra_user,
     sanitize_redirect_path,
+    supplement_identity_claims,
     verify_id_token,
     verify_logout_token,
 )
@@ -661,3 +663,192 @@ def test_addon_manifest_and_xml_views_valid():
         xml_path = ADDON_ROOT / rel
         assert xml_path.exists(), f"Missing view file: {rel}"
         ET.parse(xml_path)
+
+
+# ---------------------------------------------------------------------------
+# Account picker prompt (v20.0.1.2.0)
+# ---------------------------------------------------------------------------
+
+
+def _prompt_of(url: str) -> list[str] | None:
+    return parse_qs(urlsplit(url).query).get("prompt")
+
+
+def test_authorization_url_includes_select_account_by_default(entra_config: EntraConfig):
+    url = build_authorization_url(
+        entra_config, state="s", nonce="n", code_challenge="c"
+    )
+    assert _prompt_of(url) == ["select_account"]
+
+
+@pytest.mark.parametrize("prompt", ["none", "NONE", "", "   "])
+def test_authorization_url_omits_prompt_when_disabled(entra_config: EntraConfig, prompt: str):
+    url = build_authorization_url(
+        entra_config, state="s", nonce="n", code_challenge="c", prompt=prompt
+    )
+    assert _prompt_of(url) is None
+
+
+def test_authorization_url_uses_explicit_prompt(entra_config: EntraConfig):
+    url = build_authorization_url(
+        entra_config, state="s", nonce="n", code_challenge="c", prompt="login"
+    )
+    assert _prompt_of(url) == ["login"]
+
+
+def test_config_prompt_defaults_to_select_account():
+    cfg = load_entra_config(env={}, get_param=None)
+    assert cfg.prompt == "select_account"
+
+
+def test_config_prompt_from_env():
+    cfg = load_entra_config(env={"ERPFORGE_ENTRA_PROMPT": "login"}, get_param=None)
+    assert cfg.prompt == "login"
+    cfg_none = load_entra_config(env={"ERPFORGE_ENTRA_PROMPT": "none"}, get_param=None)
+    assert cfg_none.prompt == ""
+    cfg_empty = load_entra_config(env={"ERPFORGE_ENTRA_PROMPT": ""}, get_param=None)
+    assert cfg_empty.prompt == ""
+
+
+def test_config_prompt_from_system_parameter_and_env_precedence():
+    params = {"erpforge_entra_sso.prompt": "consent"}
+    cfg = load_entra_config(env={}, get_param=lambda k, d="": params.get(k, d))
+    assert cfg.prompt == "consent"
+    cfg2 = load_entra_config(
+        env={"ERPFORGE_ENTRA_PROMPT": "select_account"},
+        get_param=lambda k, d="": {"erpforge_entra_sso.prompt": "login"}.get(k, d),
+    )
+    assert cfg2.prompt == "select_account"
+    cfg3 = load_entra_config(env={"ERPFORGE_ENTRA_PROMPT": "bogus"}, get_param=None)
+    assert cfg3.prompt == "select_account"
+
+
+# ---------------------------------------------------------------------------
+# Missing oid claim recovery (v20.0.1.2.0)
+# ---------------------------------------------------------------------------
+
+
+def test_verify_id_token_can_allow_missing_oid(rsa_keypair):
+    priv, jwks = rsa_keypair
+    claims = _valid_claims()
+    claims.pop("oid")
+    token = _sign_rs256_jwt(priv, claims, kid="kid-primary")
+    verified = verify_id_token(
+        token,
+        tenant_id=TENANT_ID,
+        client_id=CLIENT_ID,
+        expected_nonce="expected-nonce-xyz",
+        jwks=jwks,
+        require_oid=False,
+    )
+    assert "oid" not in verified
+    with pytest.raises(EntraOIDCError) as exc_info:
+        verify_id_token(
+            token,
+            tenant_id=TENANT_ID,
+            client_id=CLIENT_ID,
+            expected_nonce="expected-nonce-xyz",
+            jwks=jwks,
+        )
+    assert exc_info.value.code == "missing_oid"
+
+
+def test_supplement_takes_oid_from_verified_access_token(rsa_keypair):
+    priv, jwks = rsa_keypair
+    id_claims = _valid_claims()
+    id_claims.pop("oid")
+    id_claims.pop("preferred_username")
+    now = int(time.time())
+    access = _sign_rs256_jwt(
+        priv,
+        {
+            "tid": TENANT_ID,
+            "aud": "00000003-0000-0000-c000-000000000000",
+            "sub": "graph-pairwise-sub",
+            "oid": "00000000-0000-0000-0000-000000000099",
+            "preferred_username": "bob@example.com",
+            "exp": now + 3600,
+        },
+        kid="kid-primary",
+    )
+    merged = supplement_identity_claims(
+        id_claims, access_token=access, tenant_id=TENANT_ID, jwks=jwks
+    )
+    assert merged["oid"] == "00000000-0000-0000-0000-000000000099"
+    assert merged["preferred_username"] == "bob@example.com"
+
+
+def test_supplement_rejects_access_token_from_other_tenant_and_falls_back_to_sub(rsa_keypair):
+    priv, jwks = rsa_keypair
+    id_claims = _valid_claims()
+    id_claims.pop("oid")
+    access = _sign_rs256_jwt(
+        priv,
+        {
+            "tid": "99999999-9999-9999-9999-999999999999",
+            "sub": "x",
+            "oid": "attacker-oid",
+            "exp": int(time.time()) + 3600,
+        },
+        kid="kid-primary",
+    )
+    merged = supplement_identity_claims(
+        id_claims, access_token=access, tenant_id=TENANT_ID, jwks=jwks
+    )
+    assert merged["oid"] == "sub:" + id_claims["sub"]
+
+
+def test_supplement_rejects_access_token_with_bad_signature_and_falls_back_to_sub(rsa_keypair):
+    _priv, jwks = rsa_keypair
+    other_priv, _ = _make_rsa_keypair("kid-primary")
+    id_claims = _valid_claims()
+    id_claims.pop("oid")
+    access = _sign_rs256_jwt(
+        other_priv,
+        {"tid": TENANT_ID, "oid": "forged-oid", "exp": int(time.time()) + 3600},
+        kid="kid-primary",
+    )
+    merged = supplement_identity_claims(
+        id_claims, access_token=access, tenant_id=TENANT_ID, jwks=jwks
+    )
+    assert merged["oid"] == "sub:" + id_claims["sub"]
+
+
+def test_supplement_keeps_existing_oid(rsa_keypair):
+    _, jwks = rsa_keypair
+    claims = _valid_claims()
+    merged = supplement_identity_claims(
+        claims, access_token=None, tenant_id=TENANT_ID, jwks=jwks
+    )
+    assert merged["oid"] == claims["oid"]
+
+
+def test_supplement_without_oid_or_sub_raises(rsa_keypair):
+    _, jwks = rsa_keypair
+    claims = _valid_claims()
+    claims.pop("oid")
+    claims.pop("sub")
+    with pytest.raises(EntraOIDCError) as exc_info:
+        supplement_identity_claims(claims, access_token=None, tenant_id=TENANT_ID, jwks=jwks)
+    assert exc_info.value.code == "missing_oid"
+
+
+def test_jwt_claim_names_returns_names_only(rsa_keypair):
+    priv, _ = rsa_keypair
+    token = _sign_rs256_jwt(priv, {"oid": "secret-value", "sub": "s"}, kid="kid-primary")
+    assert jwt_claim_names(token) == ["oid", "sub"]
+    assert jwt_claim_names("not-a-jwt") == []
+    assert jwt_claim_names(None) == []
+
+
+def test_login_template_button_is_link_outside_form():
+    xml = (ADDON_ROOT / "views" / "login_templates.xml").read_text(encoding="utf-8")
+    root = ET.fromstring(xml)
+    anchors = [a for a in root.iter("a") if "Sign in with Microsoft" in "".join(a.itertext())]
+    assert anchors, "Microsoft sign-in link missing"
+    for a in anchors:
+        assert a.get("role") == "button"
+        assert "disabled" not in a.attrib
+        assert "t-att-href" in a.attrib
+    # The primary SSO card is inserted before the local login form, not inside it.
+    assert 'position="before"' in xml

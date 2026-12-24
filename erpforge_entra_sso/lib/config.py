@@ -13,12 +13,17 @@ ENV_CLIENT_SECRET = "ERPFORGE_ENTRA_CLIENT_SECRET"
 ENV_SSO_ONLY = "ERPFORGE_ENTRA_SSO_ONLY"
 ENV_BASE_URL = "ERPFORGE_ENTRA_BASE_URL"
 ENV_BREAK_GLASS_DISABLE = "ERPFORGE_ENTRA_BREAK_GLASS_DISABLE"
+ENV_PROMPT = "ERPFORGE_ENTRA_PROMPT"
 
 TENANT_ID_PARAM = "erpforge_entra_sso.tenant_id"
 CLIENT_ID_PARAM = "erpforge_entra_sso.client_id"
 CLIENT_SECRET_PARAM = "erpforge_entra_sso.client_secret"
 SSO_ONLY_PARAM = "erpforge_entra_sso.sso_only"
 BREAK_GLASS_PARAM = "erpforge_entra_sso.break_glass_enabled"
+PROMPT_PARAM = "erpforge_entra_sso.prompt"
+
+DEFAULT_PROMPT = "select_account"
+ALLOWED_PROMPTS = frozenset({"select_account", "login", "consent", "none"})
 WEB_BASE_URL_PARAM = "web.base.url"
 
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
@@ -49,6 +54,7 @@ class EntraConfig:
     sso_only: bool
     base_url: str
     break_glass_enabled: bool
+    prompt: str = DEFAULT_PROMPT
 
     def __repr__(self) -> str:
         """Return a debug representation with the client secret redacted."""
@@ -56,7 +62,8 @@ class EntraConfig:
         return (
             f"EntraConfig(tenant_id={self.tenant_id!r}, client_id={self.client_id!r}, "
             f"client_secret={secret}, sso_only={self.sso_only!r}, "
-            f"base_url={self.base_url!r}, break_glass_enabled={self.break_glass_enabled!r})"
+            f"base_url={self.base_url!r}, break_glass_enabled={self.break_glass_enabled!r}, "
+            f"prompt={self.prompt!r})"
         )
 
     @property
@@ -84,6 +91,24 @@ class EntraConfig:
     @property
     def issuer(self) -> str:
         return f"https://login.microsoftonline.com/{self.tenant_id}/v2.0"
+
+
+def resolve_prompt(raw: str | None) -> str:
+    """Return the OIDC prompt value to send to Microsoft.
+
+    Defaults to ``select_account`` so Microsoft always shows the account picker
+    instead of silently reusing whichever account the browser is signed into.
+    ``none`` (or an explicit empty value) omits the prompt parameter.
+    Unknown values fall back to the default.
+    """
+    if raw is None:
+        return DEFAULT_PROMPT
+    value = str(raw).strip().lower()
+    if value == "":
+        return ""
+    if value in ALLOWED_PROMPTS:
+        return "" if value == "none" else value
+    return DEFAULT_PROMPT
 
 
 def load_entra_config(
@@ -131,6 +156,12 @@ def load_entra_config(
     else:
         break_glass_enabled = parse_bool(_param(BREAK_GLASS_PARAM, "false"), default=False)
 
+    if ENV_PROMPT in source_env:
+        prompt = resolve_prompt(source_env.get(ENV_PROMPT))
+    else:
+        param_prompt = _param(PROMPT_PARAM, "")
+        prompt = resolve_prompt(param_prompt if param_prompt.strip() else None)
+
     return EntraConfig(
         tenant_id=tenant_id,
         client_id=client_id,
@@ -138,4 +169,5 @@ def load_entra_config(
         sso_only=sso_only,
         base_url=base_url,
         break_glass_enabled=break_glass_enabled,
+        prompt=prompt,
     )
