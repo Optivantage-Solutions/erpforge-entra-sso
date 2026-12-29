@@ -12,8 +12,16 @@ from typing import Any
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessDenied
+from odoo.http import request
 
-from ..lib.config import BREAK_GLASS_PARAM, EntraConfig, load_entra_config
+from ..lib.config import (
+    BREAK_GLASS_PARAM,
+    PASSWORD_TOTP_LOGINS_PARAM,
+    EntraConfig,
+    load_entra_config,
+    login_in_allowlist,
+    parse_login_allowlist,
+)
 from ..lib.oidc import (
     EntraOIDCError,
     EntraUserCandidate,
@@ -216,6 +224,9 @@ class ResUsers(models.Model):
         if cred_type == "password":
             config = self._entra_get_config()
             if config.sso_only:
+                allowlist_result = self._entra_check_allowlisted_password_login(credential, env)
+                if allowlist_result is not None:
+                    return allowlist_result
                 allowed = is_local_password_allowed(
                     sso_only=True,
                     break_glass_enabled=config.break_glass_enabled,
@@ -238,6 +249,97 @@ class ResUsers(models.Model):
                 )
 
         return super()._check_credentials(credential, env)
+
+    @api.model
+    def _entra_password_totp_allowlist(self) -> frozenset[str]:
+        """Return the logins allowed to use a local password with TOTP."""
+        raw = self.env["ir.config_parameter"].sudo().get_str(PASSWORD_TOTP_LOGINS_PARAM, "")
+        return parse_login_allowlist(raw)
+
+    def _entra_check_allowlisted_password_login(self, credential, env):
+        """Handle password-type credentials for allowlisted service accounts.
+
+        Returns ``None`` when the allowlist does not apply, so the existing
+        SSO-only / break-glass rules run unchanged. Otherwise returns the
+        ``super()._check_credentials`` result or raises ``AccessDenied``.
+
+        Rules (only while SSO-only is on and break-glass is off):
+        * interactive web login: allowed only if the login is on
+          ``erpforge_entra_sso.password_totp_logins`` AND the user has TOTP
+          enabled; Odoo then runs the normal TOTP step.
+        * non-interactive RPC (/jsonrpc, /xmlrpc): the password is never
+          accepted; only a valid API key of this user is, and only if the
+          login is allowlisted.
+        """
+        config = self._entra_get_config()
+        if not config.sso_only or config.break_glass_enabled:
+            return None
+        user = self.env.user.sudo()
+        login = user.login or ""
+        if not login_in_allowlist(login, self._entra_password_totp_allowlist()):
+            return None
+
+        interactive = env.get("interactive", True) if isinstance(env, dict) else True
+        ip = "n/a"
+        if request:
+            ip = request.httprequest.environ.get("REMOTE_ADDR", "n/a")
+
+        if not interactive:
+            secret = credential.get("password") if isinstance(credential, dict) else None
+            uid = None
+            if isinstance(secret, str) and secret:
+                uid = self.env["res.users.apikeys"].sudo()._check_credentials(
+                    scope="rpc", key=secret
+                )
+            if uid and uid == self.env.uid:
+                _logger.info(
+                    "Entra SSO allowlist: API key accepted for uid=%s login=%s from %s.",
+                    self.env.uid,
+                    login,
+                    ip,
+                )
+                return super()._check_credentials(credential, env)
+            _logger.warning(
+                "Entra SSO allowlist: RPC password auth refused (API key required) "
+                "for uid=%s login=%s from %s.",
+                self.env.uid,
+                login,
+                ip,
+            )
+            raise AccessDenied(
+                _("Local password login is disabled. Please sign in with Microsoft.")
+            )
+
+        if not bool(getattr(user, "totp_enabled", False)):
+            _logger.warning(
+                "Entra SSO allowlist: password login refused (TOTP not enabled) "
+                "for uid=%s login=%s from %s.",
+                self.env.uid,
+                login,
+                ip,
+            )
+            raise AccessDenied(
+                _("Local password login is disabled. Please sign in with Microsoft.")
+            )
+
+        try:
+            result = super()._check_credentials(credential, env)
+        except AccessDenied:
+            _logger.warning(
+                "Entra SSO allowlist: password login FAILED for uid=%s login=%s from %s.",
+                self.env.uid,
+                login,
+                ip,
+            )
+            raise
+        _logger.info(
+            "Entra SSO allowlist: password login accepted, TOTP required next, "
+            "for uid=%s login=%s from %s.",
+            self.env.uid,
+            login,
+            ip,
+        )
+        return result
 
     @api.model
     def _entra_enable_break_glass(self, reason: str = "CLI break-glass enabled") -> dict[str, Any]:

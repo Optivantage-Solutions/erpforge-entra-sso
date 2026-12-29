@@ -100,6 +100,26 @@ Make sure `web.base.url` (or `ERPFORGE_ENTRA_BASE_URL`) is the public HTTPS addr
 - Test a Microsoft sign-in with SSO-only still **off** (the "Sign in with Microsoft" button appears next to the normal form).
 - Make sure you know how to run the break-glass command below, then set `ERPFORGE_ENTRA_SSO_ONLY=true`.
 
+## Password + TOTP sign-in for allowlisted service accounts
+
+Some non-human accounts (for example an assistant login) cannot use Microsoft
+sign-in. The system parameter `erpforge_entra_sso.password_totp_logins` holds a
+comma-separated list of logins (empty by default). While SSO-only is on and
+break-glass is off:
+
+- The login page shows a small **Service account sign-in** link when the list is
+  not empty. It opens the password form at `/web/login?service=1`. Staff still
+  see only the Microsoft button on the normal page.
+- A listed login may sign in with its local password only if that user has TOTP
+  enabled. Odoo then asks for the normal 6-digit TOTP code.
+- A listed login without TOTP is refused, and every login not on the list stays
+  blocked exactly as before.
+- For `/jsonrpc` and `/xmlrpc`, a listed login may authenticate with an API key
+  only. Its password is never accepted over RPC.
+- Every allowlisted attempt is written to the server log (`Entra SSO allowlist: ...`).
+
+Break-glass behavior and the admin account are unchanged.
+
 ## Break-glass admin recovery (CLI)
 
 Break-glass is disabled by default (`erpforge_entra_sso.break_glass_enabled = false`). If Microsoft Entra ID is unreachable or misconfigured, an operator with shell access can temporarily enable local password login for `admin` (`uid=2`):

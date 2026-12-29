@@ -2,11 +2,14 @@
 from .config import (
     BREAK_GLASS_PARAM,
     CLIENT_ID_PARAM,
+    PASSWORD_TOTP_LOGINS_PARAM,
     SSO_ONLY_PARAM,
     TENANT_ID_PARAM,
     EntraConfig,
     load_entra_config,
+    login_in_allowlist,
     parse_bool,
+    parse_login_allowlist,
 )
 from .oidc import (
     BACKCHANNEL_LOGOUT_EVENT,
@@ -30,6 +33,7 @@ __all__ = [
     "BACKCHANNEL_LOGOUT_EVENT",
     "BREAK_GLASS_PARAM",
     "CLIENT_ID_PARAM",
+    "PASSWORD_TOTP_LOGINS_PARAM",
     "SSO_ONLY_PARAM",
     "TENANT_ID_PARAM",
     "EntraConfig",
@@ -44,8 +48,10 @@ __all__ = [
     "exchange_authorization_code",
     "is_local_password_allowed",
     "load_entra_config",
+    "login_in_allowlist",
     "match_entra_user",
     "parse_bool",
+    "parse_login_allowlist",
     "sanitize_redirect_path",
     "verify_id_token",
     "verify_logout_token",
