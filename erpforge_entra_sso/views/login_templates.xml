@@ -39,9 +39,19 @@
             </div>
         </xpath>
 
-        <!-- Hide local email/password form when SSO-only is active and break-glass is off -->
+        <!-- Service account sign-in link: only when the password+TOTP allowlist is non-empty -->
+        <xpath expr="//form[contains(@t-attf-class, 'oe_login_form')]" position="before">
+            <p t-if="entra_service_link and not entra_service_form" class="text-center small mt-3 mb-0">
+                <a href="/web/login?service=1"
+                   class="link-secondary">Service account sign-in</a>
+            </p>
+        </xpath>
+
+        <!-- Hide local email/password form when SSO-only is active and break-glass is off,
+             unless the service account form was explicitly requested -->
         <xpath expr="//form[contains(@t-attf-class, 'oe_login_form')]" position="attributes">
-            <attribute name="t-if">not entra_sso_only or entra_break_glass</attribute>
+            <attribute name="t-if">not entra_sso_only or entra_break_glass or entra_service_form</attribute>
+            <attribute name="t-attf-class">oe_login_form #{'' if (login or entra_service_form) else 'd-none'}</attribute>
         </xpath>
 
         <!-- Also offer Sign in with Microsoft button when local form is visible -->

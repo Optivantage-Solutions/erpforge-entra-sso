@@ -852,3 +852,75 @@ def test_login_template_button_is_link_outside_form():
         assert "t-att-href" in a.attrib
     # The primary SSO card is inserted before the local login form, not inside it.
     assert 'position="before"' in xml
+
+
+# ---------------------------------------------------------------------------
+# Password + TOTP login allowlist (v20.0.1.3.0)
+# ---------------------------------------------------------------------------
+
+from lib.config import (
+    PASSWORD_TOTP_LOGINS_PARAM,
+    login_in_allowlist,
+    parse_login_allowlist,
+)
+
+
+def test_password_totp_logins_param_name_and_default_empty():
+    assert PASSWORD_TOTP_LOGINS_PARAM == "erpforge_entra_sso.password_totp_logins"
+    assert parse_login_allowlist(None) == frozenset()
+    assert parse_login_allowlist("") == frozenset()
+    assert parse_login_allowlist("  , ,") == frozenset()
+
+
+def test_parse_login_allowlist_splits_and_normalizes():
+    assert parse_login_allowlist(" Optivantage-Assistant , other ") == frozenset(
+        {"optivantage-assistant", "other"}
+    )
+
+
+def test_allowlist_matching_rules():
+    allow = parse_login_allowlist("optivantage-assistant")
+    # listed login matches, case-insensitively and ignoring surrounding spaces
+    assert login_in_allowlist("optivantage-assistant", allow)
+    assert login_in_allowlist(" Optivantage-Assistant ", allow)
+    # non-listed users, including admin, never match
+    assert not login_in_allowlist("admin", allow)
+    assert not login_in_allowlist("dov@optivantagesolutions.com", allow)
+    assert not login_in_allowlist("", allow)
+    assert not login_in_allowlist(None, allow)
+    # empty allowlist matches nobody
+    assert not login_in_allowlist("optivantage-assistant", parse_login_allowlist(""))
+    # partial matches are not accepted
+    assert not login_in_allowlist("optivantage", allow)
+    assert not login_in_allowlist("optivantage-assistant2", allow)
+
+
+def test_break_glass_rules_unchanged_for_admin():
+    # With SSO-only on and break-glass off, admin (uid 2) is still refused.
+    assert not is_local_password_allowed(
+        sso_only=True, break_glass_enabled=False, uid=2, entra_sso_exempt=False
+    )
+    assert is_local_password_allowed(
+        sso_only=True, break_glass_enabled=True, uid=2, entra_sso_exempt=False
+    )
+
+
+def test_login_template_service_account_link_and_form():
+    xml = (ADDON_ROOT / "views" / "login_templates.xml").read_text(encoding="utf-8")
+    assert "Service account sign-in" in xml
+    assert "/web/login?service=1" in xml
+    assert "entra_service_link and not entra_service_form" in xml
+    assert "or entra_service_form" in xml
+
+
+def test_controller_only_lets_allowlisted_post_through():
+    src = (ADDON_ROOT / "controllers" / "main.py").read_text(encoding="utf-8")
+    assert "and not posted_allowlisted" in src
+    assert "_entra_password_totp_allowlist" in src
+
+
+def test_models_require_totp_and_api_key_only_for_rpc():
+    src = (ADDON_ROOT / "models" / "res_users.py").read_text(encoding="utf-8")
+    assert "totp_enabled" in src
+    assert "res.users.apikeys" in src
+    assert "if not config.sso_only or config.break_glass_enabled:" in src

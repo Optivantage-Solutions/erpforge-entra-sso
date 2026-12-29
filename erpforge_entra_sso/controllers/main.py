@@ -22,6 +22,7 @@ from odoo.http import Controller, request, route
 from odoo.http.session import authenticate
 from werkzeug.wrappers import Response
 
+from ..lib.config import login_in_allowlist
 from ..lib.oidc import (
     EntraOIDCError,
     JWKSCache,
@@ -70,10 +71,15 @@ class EntraSSOHome(Home):
             fallback_base_url=request.httprequest.url_root,
         )
 
+        posted_login = (request.params.get("login") or "").strip()
+        allowlist = users_model._entra_password_totp_allowlist()
+        posted_allowlisted = login_in_allowlist(posted_login, allowlist)
+
         if (
             request.httprequest.method == "POST"
             and config.sso_only
             and not config.break_glass_enabled
+            and not posted_allowlisted
         ):
             _logger.warning(
                 "Entra SSO-only mode rejected POST /web/login from %s.",
@@ -90,6 +96,16 @@ class EntraSSOHome(Home):
             response.qcontext["entra_sso_enabled"] = config.is_configured
             response.qcontext["entra_sso_only"] = config.sso_only
             response.qcontext["entra_break_glass"] = config.break_glass_enabled
+            service_requested = request.params.get("service") == "1"
+            response.qcontext["entra_service_link"] = bool(
+                config.sso_only and not config.break_glass_enabled and allowlist
+            )
+            response.qcontext["entra_service_form"] = bool(
+                config.sso_only
+                and not config.break_glass_enabled
+                and allowlist
+                and (service_requested or posted_allowlisted)
+            )
             response.qcontext["entra_login_url"] = login_url
             entra_error = request.params.get("entra_error")
             if entra_error and not response.qcontext.get("error"):

@@ -20,6 +20,7 @@ CLIENT_ID_PARAM = "erpforge_entra_sso.client_id"
 CLIENT_SECRET_PARAM = "erpforge_entra_sso.client_secret"
 SSO_ONLY_PARAM = "erpforge_entra_sso.sso_only"
 BREAK_GLASS_PARAM = "erpforge_entra_sso.break_glass_enabled"
+PASSWORD_TOTP_LOGINS_PARAM = "erpforge_entra_sso.password_totp_logins"
 PROMPT_PARAM = "erpforge_entra_sso.prompt"
 
 DEFAULT_PROMPT = "select_account"
@@ -171,3 +172,21 @@ def load_entra_config(
         break_glass_enabled=break_glass_enabled,
         prompt=prompt,
     )
+
+
+def parse_login_allowlist(raw: str | None) -> frozenset[str]:
+    """Parse the comma-separated password+TOTP login allowlist.
+
+    Entries are stripped and compared case-insensitively (Odoo logins are
+    matched case-insensitively at sign-in). Empty or unset means no allowlist.
+    """
+    if not raw:
+        return frozenset()
+    return frozenset(part.strip().casefold() for part in str(raw).split(",") if part.strip())
+
+
+def login_in_allowlist(login: str | None, allowlist: frozenset[str]) -> bool:
+    """Return True when ``login`` is explicitly listed in ``allowlist``."""
+    if not login or not allowlist:
+        return False
+    return str(login).strip().casefold() in allowlist
