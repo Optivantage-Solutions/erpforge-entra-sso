@@ -18,6 +18,11 @@
                                  help="Optional plain text, up to 120 characters. Leave empty to show 'Welcome to' followed by the display name.">
                             <field name="entra_login_welcome_headline"/>
                         </setting>
+                        <setting id="entra_show_home_welcome" string="Show home-page welcome"
+                                 groups="base.group_system"
+                                 help="Show a small, dismissible welcome banner after users sign in.">
+                            <field name="entra_show_home_welcome" groups="base.group_system"/>
+                        </setting>
                         <setting id="entra_login_logo" string="Logo"
                                  help="Leave empty to use the company logo.">
                             <field name="entra_login_logo" widget="image" class="oe_avatar"/>

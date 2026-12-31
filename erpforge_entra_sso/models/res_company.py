@@ -12,6 +12,7 @@ from ..lib.branding import (
     DEFAULT_SUPPORT_CONTACT,
     WELCOME_HEADLINE_MAX_LENGTH,
     button_colors,
+    home_welcome,
     normalize_hex_color,
     resolve_branding,
     safe_homepage_url,
@@ -25,8 +26,8 @@ class ResCompany(models.Model):
         string="Sign-in Display Name",
         groups="base.group_system",
         help=(
-            "Friendly public name used everywhere on the sign-in page, footer and "
-            "error page. Leave empty to use the company name."
+            "Friendly public name used on the sign-in page, footer, error page and "
+            "welcome banner. Leave empty to use the company name."
         ),
     )
     entra_login_welcome_headline = fields.Char(
@@ -71,6 +72,13 @@ class ResCompany(models.Model):
         string="Brand Color",
         groups="base.group_system",
         help="Optional hex color such as #1f3a5f, used for the sign-in button and accents.",
+    )
+
+    entra_show_home_welcome = fields.Boolean(
+        string="Show home-page welcome",
+        default=True,
+        groups="base.group_system",
+        help="Show a small welcome banner to internal users after they sign in.",
     )
 
     @api.constrains("entra_login_welcome_headline")
@@ -125,6 +133,18 @@ class ResCompany(models.Model):
         )
         return values
 
+    def _entra_home_welcome(self):
+        """Return only the welcome text and color for the web client."""
+        self.ensure_one()
+        company = self.sudo()
+        if not company.entra_show_home_welcome:
+            return False
+        return {
+            "company_id": company.id,
+            "text": str(home_welcome(company.entra_login_display_name, company.name)),
+            "color": normalize_hex_color(company.entra_login_brand_color),
+        }
+
     def _entra_login_logo_bytes(self) -> tuple[bytes, str] | None:
         """Return (bytes, mimetype) of the sign-in logo, or None for the placeholder."""
         self.ensure_one()
@@ -171,4 +191,10 @@ class ResConfigSettings(models.TransientModel):
     )
     entra_login_brand_color = fields.Char(
         related="company_id.entra_login_brand_color", readonly=False
+    )
+    entra_show_home_welcome = fields.Boolean(
+        string="Show home-page welcome",
+        related="company_id.entra_show_home_welcome",
+        readonly=False,
+        groups="base.group_system",
     )

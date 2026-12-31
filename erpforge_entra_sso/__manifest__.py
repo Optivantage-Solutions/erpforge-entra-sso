@@ -3,7 +3,7 @@
 {
     # Store title kept short: the Odoo Apps Store asks for names of 25 characters or fewer.
     "name": "Entra ID SSO-Only Login",
-    "version": "20.0.1.5.1",
+    "version": "20.0.1.6.0",
     "category": "Authentication",
     "summary": "Microsoft Entra ID OIDC SSO-only login with PKCE and CLI break-glass recovery",
     "description": """
@@ -38,6 +38,13 @@ Key features:
         "views/res_config_settings_views.xml",
         "views/res_users_views.xml",
     ],
+    "assets": {
+        "web.assets_backend": [
+            "erpforge_entra_sso/static/src/js/home_welcome.js",
+            "erpforge_entra_sso/static/src/xml/home_welcome.xml",
+            "erpforge_entra_sso/static/src/css/home_welcome.css",
+        ],
+    },
     "installable": True,
     "application": False,
     "auto_install": False,
