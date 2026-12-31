@@ -32,7 +32,6 @@ from ..lib.oidc import (
     is_local_password_allowed,
     match_entra_user,
 )
-from .ir_http import LOGIN_MARKER
 
 _logger = logging.getLogger(__name__)
 _ONE_TIME_TOKEN_TTL_SECONDS = 60
@@ -82,12 +81,6 @@ class ResUsers(models.Model):
         "UNIQUE (entra_oid)",
         "Microsoft Entra Object ID must be unique per user.",
     )
-
-    def _after_session_login(self):
-        result = super()._after_session_login()
-        if request:
-            request.session[LOGIN_MARKER] = secrets.token_urlsafe(16)
-        return result
 
     def _get_session_token_fields(self):
         return super()._get_session_token_fields() | {"entra_session_nonce"}

@@ -26,7 +26,7 @@
                             <img t-att-src="this.state.data.logo" t-att-alt="this.state.data.name or 'Logo'"/>
                         </div>
                         <h1 t-if="this.state.data.name" dir="auto" t-out="this.state.data.name"/>
-                        <p>Choose an app to get started.</p>
+                        <p dir="auto" t-out="this.state.data.subtitle"/>
                     </t>
                 </header>
                 <div t-if="this.state.failed" class="o_erpforge_branded_home_empty" role="alert">

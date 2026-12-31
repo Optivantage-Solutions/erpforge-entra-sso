@@ -77,6 +77,39 @@ class ResUsers(models.Model):
                 legacy = legacy_home_action(self.env)
                 users.write({"action_id": legacy.id if legacy else False})
 
+    @api.model
+    def _entra_remove_obsolete_welcome_banner(self):
+        """Remove the settings and cached assets of the former welcome strip."""
+        env = self.env(su=True)
+        field_records = env["ir.model.fields"].search([
+            ("model", "in", ["res.company", "res.config.settings"]),
+            ("name", "=", "entra_show_home_welcome"),
+        ])
+        if field_records:
+            env["ir.default"].search([("field_id", "in", field_records.ids)]).unlink()
+            field_records.with_context(force_delete=True, _force_unlink=True).unlink()
+        env.cr.execute("ALTER TABLE res_company DROP COLUMN IF EXISTS entra_show_home_welcome")
+        # Invalidate cached browser bundles even if the same parameter names were reused.
+        env["ir.config_parameter"].search([
+            ("key", "in", [
+                "erpforge_entra_sso.entra_show_home_welcome",
+                "erpforge_entra_sso.show_home_welcome",
+                "erpforge_entra_sso.home_welcome",
+            ]),
+        ]).unlink()
+        legacy_xmlids = [
+            "HomeWelcome", "AppsMenuWelcome", "SidebarWelcome",
+        ]
+        env["ir.ui.view"].with_context(active_test=False).search([
+            ("key", "in", ["erpforge_entra_sso." + name for name in legacy_xmlids]),
+        ]).unlink()
+        env["ir.asset"].with_context(active_test=False).search([
+            "|",
+            ("path", "=like", "%erpforge_entra_sso/static/src/%/home_welcome.%"),
+            ("target", "=like", "%erpforge_entra_sso/static/src/%/home_welcome.%"),
+        ]).unlink()
+        env["ir.attachment"].regenerate_assets_bundles()
+
     @api.model_create_multi
     def create(self, vals_list):
         users = super().create(vals_list)
@@ -139,9 +172,15 @@ class ResUsers(models.Model):
                 }
             )
         name = _clean(company.entra_login_display_name) or _clean(company.name)
+        subtitle = (
+            f"Your {name} workspace is ready. Choose an app to get started."
+            if name
+            else "Your workspace is ready. Choose an app to get started."
+        )
         return {
             "enabled": True,
             "name": name,
+            "subtitle": subtitle,
             "color": normalize_hex_color(company.entra_login_brand_color) or DEFAULT_BRAND_COLOR,
             "logo": "/erpforge_entra_sso/home/logo",
             "apps": apps,

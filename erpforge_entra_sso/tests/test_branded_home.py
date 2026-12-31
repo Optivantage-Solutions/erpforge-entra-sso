@@ -19,7 +19,6 @@ if str(ADDON_ROOT) not in sys.path:
     sys.path.insert(0, str(ADDON_ROOT))
 
 import lib.branding
-from test_home_welcome import HIDDEN, SHOWN, START, run_browser
 
 
 class AccessError(Exception):
@@ -437,27 +436,76 @@ def test_branded_home_data_runs_on_install_and_upgrade():
     assert len(links) == 2
 
 
-def test_banner_rules_with_branded_home():
-    result = run_browser(
-        [
-            START, ["branded-home"], ["list"], ["form"], ["open"], ["close"],
-            ["branded-home"], ["dismiss"], ["list"], ["branded-home"],
-            ["load", "login-1"], ["branded-home"],
-            ["load", "login-2"], ["branded-home"],
-        ],
-        branded=True,
-    )
-    assert result["results"][1:] == [
-        SHOWN, HIDDEN, HIDDEN, HIDDEN, HIDDEN,
-        SHOWN, HIDDEN, HIDDEN, HIDDEN,
-        HIDDEN, HIDDEN,
-        HIDDEN, SHOWN,
+@pytest.mark.parametrize(
+    ("display_name", "company_name", "expected_name", "expected_text"),
+    [
+        (
+            "Example Friendly Name",
+            "Example Legal Company LLC",
+            "Example Friendly Name",
+            "Your Example Friendly Name workspace is ready. Choose an app to get started.",
+        ),
+        (
+            "",
+            "Example Legal Company LLC",
+            "Example Legal Company LLC",
+            "Your Example Legal Company LLC workspace is ready. Choose an app to get started.",
+        ),
+        (
+            "   ",
+            "Example Legal Company LLC",
+            "Example Legal Company LLC",
+            "Your Example Legal Company LLC workspace is ready. Choose an app to get started.",
+        ),
+        (
+            "",
+            "",
+            "",
+            "Your workspace is ready. Choose an app to get started.",
+        ),
+    ],
+)
+def test_home_text_uses_display_name_then_company_name(
+    home, display_name, company_name, expected_name, expected_text
+):
+    home.env.company.entra_login_display_name = display_name
+    home.env.company.name = company_name
+    data = home.users().entra_get_branded_home()
+    assert data["name"] == expected_name
+    assert data["subtitle"] == expected_text
+    if display_name.strip():
+        assert company_name not in repr(data)
+    template = ET.parse(ADDON_ROOT / "static/src/xml/branded_home.xml").getroot()
+    outputs = {node.get("t-out") for node in template.iter() if node.get("t-out")}
+    assert "this.state.data.name" in outputs
+    assert "this.state.data.subtitle" in outputs
+
+
+def test_welcome_banner_is_completely_removed():
+    manifest = ast.literal_eval((ADDON_ROOT / "__manifest__.py").read_text())
+    assert manifest["assets"]["web.assets_backend"] == [
+        "erpforge_entra_sso/static/src/js/branded_home.js",
+        "erpforge_entra_sso/static/src/xml/branded_home.xml",
+        "erpforge_entra_sso/static/src/css/branded_home.css",
     ]
-    custom = run_browser(
-        [START, ["form"], ["list"], ["branded-home"], ["list"]],
-        branded=True,
+    for asset in manifest["assets"]["web.assets_backend"]:
+        assert (ADDON_ROOT.parent / asset).is_file()
+    assert not list((ADDON_ROOT / "static").rglob("*home_welcome*"))
+    for directory in ("models", "views", "controllers", "lib"):
+        for path in (ADDON_ROOT / directory).rglob("*"):
+            if path.suffix not in (".py", ".xml"):
+                continue
+            source = path.read_text()
+            if path.name not in ("branded_home.py", "ir_http.py"):
+                assert "entra_show_home_welcome" not in source, path
+                assert "home_welcome" not in source, path
+    data = ET.parse(ADDON_ROOT / "views/branded_home.xml").getroot()
+    assert any(
+        node.get("name") == "_entra_remove_obsolete_welcome_banner"
+        for node in data.iter("function")
     )
-    assert custom["results"][1:] == [SHOWN, HIDDEN, SHOWN, HIDDEN]
+    template = ET.parse(ADDON_ROOT / "static/src/xml/branded_home.xml").getroot()
+    assert not any(node.get("t-inherit") == "web.WebClient" for node in template.iter())
 
 
 def rendered_template(template_id, name):

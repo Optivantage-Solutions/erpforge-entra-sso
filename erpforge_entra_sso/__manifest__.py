@@ -41,9 +41,6 @@ Key features:
     ],
     "assets": {
         "web.assets_backend": [
-            "erpforge_entra_sso/static/src/js/home_welcome.js",
-            "erpforge_entra_sso/static/src/xml/home_welcome.xml",
-            "erpforge_entra_sso/static/src/css/home_welcome.css",
             "erpforge_entra_sso/static/src/js/branded_home.js",
             "erpforge_entra_sso/static/src/xml/branded_home.xml",
             "erpforge_entra_sso/static/src/css/branded_home.css",
