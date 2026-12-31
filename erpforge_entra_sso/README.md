@@ -116,4 +116,6 @@ Administrators set the branding in **Settings**, in the **Sign-in Page** section
 
 The Welcome headline is plain text, up to 120 characters. It changes only the heading and the browser title of the sign-in page; the footer, links and error page still use the display name.
 
+After sign-in, Odoo shows a slim, dismissible banner below the top navigation: "Welcome to your {display name} workspace". It uses the same display name (or the company name) and the brand color when one is set. This banner works with Odoo Community. The administrator setting **Show home-page welcome** is on by default.
+
 The legal company name is not changed. Set the display name to the friendly public name.

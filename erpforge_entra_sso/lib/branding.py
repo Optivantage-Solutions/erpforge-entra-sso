@@ -118,6 +118,12 @@ def _clean(value) -> str:
     return str(value).strip() if value else ""
 
 
+def home_welcome(display_name=None, company_name=None) -> str:
+    """Fixed greeting shown inside Odoo after sign-in."""
+    name = _clean(display_name) or _clean(company_name) or DEFAULT_DISPLAY_NAME
+    return f"Welcome to your {name} workspace"
+
+
 def resolve_branding(
     *,
     display_name=None,

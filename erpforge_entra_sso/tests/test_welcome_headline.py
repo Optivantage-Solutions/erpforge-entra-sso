@@ -32,7 +32,7 @@ def model(monkeypatch):
     odoo = types.ModuleType("odoo")
     odoo._ = lambda text: text
     odoo.api = types.SimpleNamespace(constrains=decorator)
-    odoo.fields = types.SimpleNamespace(Char=field, Image=field, Text=field)
+    odoo.fields = types.SimpleNamespace(Boolean=field, Char=field, Image=field, Text=field)
     odoo.models = types.SimpleNamespace(Model=object, TransientModel=object)
     exceptions = types.ModuleType("odoo.exceptions")
     exceptions.ValidationError = ValidationError
