@@ -1,0 +1,107 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Branded sign-in page. Self-contained: no external fonts or CDNs. */
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body.o_entra_brand_body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #f6f7f9;
+  color: #1f2933;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.o_entra_brand_main {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px;
+}
+.o_entra_brand_card {
+  width: 100%;
+  max-width: 440px;
+  background: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 6px 24px rgba(16, 24, 40, 0.08);
+  padding: 40px 32px 32px;
+  text-align: center;
+  border-top: 4px solid var(--entra-accent, #1f3a5f);
+}
+.o_entra_brand_logo {
+  display: block;
+  margin: 0 auto 24px;
+  max-height: 96px;
+  max-width: 240px;
+  width: auto;
+  height: auto;
+}
+.o_entra_brand_title {
+  margin: 0 0 12px;
+  font-size: 1.6rem;
+  line-height: 1.25;
+  font-weight: 650;
+  color: #111827;
+  overflow-wrap: anywhere;
+}
+.o_entra_brand_description {
+  margin: 0 0 24px;
+  color: #4b5563;
+  font-size: 0.98rem;
+}
+.o_entra_brand_button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 20px;
+  margin-top: 8px;
+  border-radius: 10px;
+  background: var(--entra-button-bg, #1f3a5f);
+  color: var(--entra-button-fg, #ffffff);
+  font-size: 1.05rem;
+  font-weight: 600;
+  text-decoration: none;
+  border: 2px solid transparent;
+}
+.o_entra_brand_button:hover { filter: brightness(0.93); }
+.o_entra_brand_error {
+  margin: 0 0 20px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #fdf2f2;
+  color: #3b1d1d;
+  text-align: left;
+  border-left: 4px solid #b42318;
+}
+.o_entra_brand_error a { color: inherit; }
+.o_entra_brand_visitor {
+  margin: 24px 0 0;
+  font-size: 0.92rem;
+  color: #4b5563;
+}
+.o_entra_brand_visitor a, .o_entra_brand_footer a {
+  color: #374151;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.o_entra_brand_footer {
+  flex: 0 0 auto;
+  padding: 16px;
+  text-align: center;
+  font-size: 0.8rem;
+  color: #6b7280;
+}
+a:focus-visible, .o_entra_brand_button:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 3px;
+}
+@media (max-width: 480px) {
+  .o_entra_brand_main { padding: 16px 12px; align-items: flex-start; }
+  .o_entra_brand_card { padding: 28px 20px 24px; border-radius: 12px; }
+  .o_entra_brand_title { font-size: 1.35rem; }
+  .o_entra_brand_logo { max-height: 76px; max-width: 200px; }
+}

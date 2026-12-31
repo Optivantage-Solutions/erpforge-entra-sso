@@ -46,7 +46,7 @@ In strict mode, \`/web/login\` shows only **Sign in with Microsoft**. All POST r
 
 To recover access, use the server shell to set \`erpforge_entra_sso.sso_only_strict\` and \`erpforge_entra_sso.sso_only\` to \`false\`.
 
-Alternatives: `scripts/break_glass.py enable` turns strict mode off and enables break-glass login for the administrator. An archived administrator must also be reactivated from the server. `scripts/break_glass.py status` shows the stored strict flag and whether strict mode is effective. `disable` turns break-glass off but does not restore strict mode; set `erpforge_entra_sso.sso_only_strict` back to `true` after recovery.
+Alternatives: `scripts/break_glass.py enable` turns strict mode off and enables break-glass login for the administrator. An archived administrator must also be reactivated from the server. `scripts/break_glass.py status` shows the stored strict flag and whether strict mode is effective. `enable` also records whether strict mode was on. `disable` turns break-glass off and restores strict mode if it was on before `enable`. If that earlier state was not recorded, `disable` leaves strict mode off and prints a warning in its status output.
 
 The environment variable `ERPFORGE_ENTRA_SSO_ONLY=false` overrides the database setting and turns SSO-only off, which also turns strict mode off, because strict mode requires SSO-only. Conversely, if `ERPFORGE_ENTRA_SSO_ONLY=true`, changing only the database parameter `erpforge_entra_sso.sso_only` does not disable SSO-only.
 
@@ -88,3 +88,31 @@ docker compose -f /opt/erpforge/docker-compose.aws.yml exec -T erp \
 pytest addons/erpforge_entra_sso/tests
 ruff check addons/erpforge_entra_sso
 ```
+
+
+## Branded sign-in page
+
+While SSO-only is on (and break-glass is not showing the local form), `/web/login` shows a branded page. The default wording is fixed in the module:
+
+- "Welcome to {display name}", unless an administrator sets the optional Welcome headline
+- One **Employee Sign In** button, which starts the Microsoft sign-in
+- "Not an employee? Visit {display name}'s website", hidden when no homepage is available
+- A footer: "This is an internal system for {display name} employees, hosted and managed by Optivantage Solutions", linking to https://www.optivantagesolutions.com
+
+Failed Microsoft sign-ins show a friendly error page with the same branding and footer. The reason is logged on the server and no error codes are shown.
+
+Administrators set the branding in **Settings**, in the **Sign-in Page** section, for the current company:
+
+| Field | Fallback when empty |
+|---|---|
+| Display name | Company name |
+| Welcome headline (optional) | Welcome to {display name} |
+| Logo | Company logo, then a neutral placeholder |
+| Short description | Hidden |
+| Homepage URL | Company website; the website line is hidden if both are empty |
+| Support contact | Optivantage Solutions support contact |
+| Brand color (optional hex) | Default dark color; unreadable colors also fall back |
+
+The Welcome headline is plain text, up to 120 characters. It changes only the heading and the browser title of the sign-in page; the footer, links and error page still use the display name.
+
+The legal company name is not changed. Set the display name to the friendly public name.

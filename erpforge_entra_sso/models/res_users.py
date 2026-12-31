@@ -18,6 +18,7 @@ from ..lib.config import (
     BREAK_GLASS_PARAM,
     PASSWORD_TOTP_LOGINS_PARAM,
     SSO_ONLY_STRICT_PARAM,
+    STRICT_BEFORE_BREAK_GLASS_PARAM,
     EntraConfig,
     load_entra_config,
     login_in_allowlist,
@@ -393,8 +394,18 @@ class ResUsers(models.Model):
 
     @api.model
     def _entra_enable_break_glass(self, reason: str = "CLI break-glass enabled") -> dict[str, Any]:
-        """Enable temporary break-glass admin password login (CLI/SSM only)."""
+        """Enable temporary break-glass admin password login (CLI/SSM only).
+
+        Remembers whether strict mode was on, so disable can restore it.
+        """
         params = self.env["ir.config_parameter"].sudo()
+        truthy = ("1", "true", "yes", "on")
+        already_enabled = (params.get_str(BREAK_GLASS_PARAM, "false") or "").strip().lower() in truthy
+        if not already_enabled:
+            strict_before = (
+                params.get_str(SSO_ONLY_STRICT_PARAM, "false") or ""
+            ).strip().lower() in truthy
+            params.set_str(STRICT_BEFORE_BREAK_GLASS_PARAM, "true" if strict_before else "false")
         params.set_str(SSO_ONLY_STRICT_PARAM, "false")
         params.set_str(BREAK_GLASS_PARAM, "true")
         _logger.warning("Entra SSO BREAK-GLASS ENABLED via CLI: %s", reason)
@@ -402,10 +413,26 @@ class ResUsers(models.Model):
 
     @api.model
     def _entra_disable_break_glass(self) -> dict[str, Any]:
-        """Disable break-glass admin password login."""
-        self.env["ir.config_parameter"].sudo().set_str(BREAK_GLASS_PARAM, "false")
-        _logger.warning("Entra SSO BREAK-GLASS DISABLED via CLI.")
-        return self._entra_break_glass_status()
+        """Disable break-glass and restore strict mode if it was on before enable."""
+        params = self.env["ir.config_parameter"].sudo()
+        params.set_str(BREAK_GLASS_PARAM, "false")
+        prior = (params.get_str(STRICT_BEFORE_BREAK_GLASS_PARAM, "") or "").strip().lower()
+        if prior == "":
+            note = (
+                "Strict mode was not recorded before break-glass was enabled. "
+                "Check erpforge_entra_sso.sso_only_strict and set it back to true if needed."
+            )
+        elif prior in ("1", "true", "yes", "on"):
+            params.set_str(SSO_ONLY_STRICT_PARAM, "true")
+            params.set_str(STRICT_BEFORE_BREAK_GLASS_PARAM, "")
+            note = "Strict mode restored."
+        else:
+            params.set_str(STRICT_BEFORE_BREAK_GLASS_PARAM, "")
+            note = "Strict mode was off before break-glass and stays off."
+        _logger.warning("Entra SSO BREAK-GLASS DISABLED via CLI. %s", note)
+        status = self._entra_break_glass_status()
+        status["strict_restore"] = note
+        return status
 
     @api.model
     def _entra_break_glass_status(self) -> dict[str, Any]:
