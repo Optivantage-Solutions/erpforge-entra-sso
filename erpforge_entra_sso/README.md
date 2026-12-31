@@ -42,7 +42,7 @@ Environment variables take precedence over `ir.config_parameter`. The client sec
 
 Set the system parameter \`erpforge_entra_sso.sso_only_strict\` to \`true\` together with SSO-only mode. It is off by default to preserve existing installations.
 
-In strict mode, \`/web/login\` shows only **Sign in with Microsoft**. All POST requests to \`/web/login\`, \`/web/session/authenticate\`, and passkey logins are refused, regardless of the password allowlist or the web break-glass flag. Microsoft sign-in is unchanged. Non-interactive API access (\`/xmlrpc\`, \`/jsonrpc\`, \`/json/2\`) works with a valid API key belonging to the active internal user; passwords are refused.
+In strict mode, \`/web/login\` shows the branded sign-in page with only the **Employee Sign In** button. All POST requests to \`/web/login\`, \`/web/session/authenticate\`, and passkey logins are refused, regardless of the password allowlist or the web break-glass flag. Microsoft sign-in is unchanged. Non-interactive API access (\`/xmlrpc\`, \`/jsonrpc\`, \`/json/2\`) works with a valid API key belonging to the active internal user; passwords are refused.
 
 To recover access, use the server shell to set \`erpforge_entra_sso.sso_only_strict\` and \`erpforge_entra_sso.sso_only\` to \`false\`.
 

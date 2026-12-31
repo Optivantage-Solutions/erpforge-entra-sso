@@ -124,7 +124,7 @@ def _http_request(method="POST", login="optivantage-assistant"):
 
 
 @pytest.mark.parametrize(
-    "login", ["admin", "optivantage-assistant", "info@iconplumbing.com"]
+    "login", ["admin", "optivantage-assistant", "employee@example.com"]
 )
 def test_strict_refuses_every_login_post(login):
     config = _config(**{"erpforge_entra_sso.break_glass_enabled": "true"})
@@ -193,10 +193,10 @@ def test_session_authenticate(strict, expected):
     )
     if expected == "denied":
         with pytest.raises(AccessDenied):
-            controller.authenticate("icon_prod", "optivantage-assistant", "secret")
+            controller.authenticate("example_db", "optivantage-assistant", "secret")
     else:
         assert (
-            controller.authenticate("icon_prod", "admin", "secret") == "parent-called"
+            controller.authenticate("example_db", "admin", "secret") == "parent-called"
         )
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import re
 import secrets
 import time
 from urllib.parse import urlencode
@@ -146,8 +147,6 @@ class EntraSSOHome(Home):
             request.httprequest.method == "GET"
             and _branded_page_active(config)
             and not request.session.uid
-            and request.params.get("entra_error") != "password_disabled"
-            and request.params.get("service") != "1"
         ):
             safe_redirect = sanitize_redirect_path(redirect, default="")
             login_url = "/auth_entra/login"
@@ -482,13 +481,19 @@ class EntraBrandingAssets(Controller):
     )
     def brand_logo(self, company=None, **kw):
         ensure_db()
-        target = None
-        if company and str(company).isdigit():
-            candidate = request.env["res.company"].sudo().browse(int(company)).exists()
-            target = candidate or None
-        if target is None:
-            target = _branding_company()
-        logo = target._entra_login_logo_bytes() if target else None
+        not_found = Response(
+            "Not Found", status=404, headers={"Cache-Control": "no-store"}
+        )
+        value = str(company) if company is not None else ""
+        if not re.fullmatch(r"[1-9][0-9]{0,9}", value):
+            return not_found
+        company_id = int(value)
+        if company_id > 2147483647:
+            return not_found
+        target = request.env["res.company"].sudo().browse(company_id).exists()
+        if not target:
+            return not_found
+        logo = target._entra_login_logo_bytes()
         if logo is None:
             from odoo.tools.misc import file_path
 

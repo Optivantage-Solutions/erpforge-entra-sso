@@ -199,7 +199,6 @@ def test_callback_renders_error_page_for_failures_when_branded():
 def test_strict_password_refusal_still_redirects():
     src = (ADDON_ROOT / "controllers" / "main.py").read_text(encoding="utf-8")
     assert 'return _login_error_redirect("password_disabled")' in src
-    assert 'request.params.get("entra_error") != "password_disabled"' in src
 
 
 # --- break-glass restore ---------------------------------------------------

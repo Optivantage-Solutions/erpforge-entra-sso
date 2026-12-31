@@ -76,15 +76,23 @@ def safe_homepage_url(value: str | None) -> str:
     """Return an http(s) URL, adding https:// when the scheme is missing, else `""`."""
     if not value:
         return ""
-    text = str(value).strip()
+    raw = str(value)
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch == "\\" for ch in raw):
+        return ""
+    text = raw.strip()
     if not text or any(ch.isspace() for ch in text):
         return ""
     if "://" not in text:
         if ":" in text.split("/", 1)[0]:
             return ""
         text = "https://" + text
-    parts = urlsplit(text)
-    if parts.scheme not in ("http", "https") or not parts.netloc:
+    try:
+        parts = urlsplit(text)
+        hostname = parts.hostname
+        _ = parts.port
+    except ValueError:
+        return ""
+    if parts.scheme not in ("http", "https") or not parts.netloc or not hostname:
         return ""
     return text
 
