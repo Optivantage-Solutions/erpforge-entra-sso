@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import re
 import secrets
 import time
 from urllib.parse import urlencode
@@ -20,7 +21,7 @@ except ImportError:  # pragma: no cover - auth_signup is optional
 from odoo.addons.web.controllers.session import Session
 from odoo.addons.web.controllers.utils import _get_login_redirect_url, ensure_db
 from odoo.exceptions import AccessDenied
-from odoo.http import Controller, request, route
+from odoo.http import Controller, request, request_var, route
 from odoo.http.router import db_filter
 from odoo.http.session import authenticate
 from werkzeug.wrappers import Response
@@ -30,13 +31,22 @@ from ..lib.branding import (
     classify_match_error,
 )
 from ..lib.config import login_in_allowlist
+from ..lib.log_safety import (
+    install_access_log_filters,
+    protected_oauth_log_scope,
+    provider_error_log,
+    redact_query_strings,
+    remember_mapping,
+    remember_secrets,
+    safe_error_code,
+    short_hash,
+)
 from ..lib.oidc import (
     EntraOIDCError,
     JWKSCache,
     build_authorization_url,
     build_pkce_pair,
     exchange_authorization_code,
-    jwt_claim_names,
     sanitize_redirect_path,
     supplement_identity_claims,
     verify_id_token,
@@ -44,6 +54,7 @@ from ..lib.oidc import (
 )
 
 _logger = logging.getLogger(__name__)
+install_access_log_filters(lambda: request_var.get(None))
 _JWKS_CACHE = JWKSCache()
 _SESSION_FLOW_KEY = "entra_oidc_flow"
 _FLOW_MAX_AGE_SECONDS = 600
@@ -104,7 +115,9 @@ def _render_branded(template: str, status: int = 200, **extra):
 
 def _signin_error_page(kind: str, detail: str = ""):
     """Friendly error page. The failure kind and details are only logged."""
-    _logger.warning("Entra SSO sign-in failed: kind=%s detail=%s", kind, detail[:200])
+    _logger.warning(
+        "Entra SSO sign-in failed: kind=%s detail=%s", kind, redact_query_strings(detail)[:200]
+    )
     return _render_branded("erpforge_entra_sso.branded_signin_error")
 
 
@@ -146,8 +159,6 @@ class EntraSSOHome(Home):
             request.httprequest.method == "GET"
             and _branded_page_active(config)
             and not request.session.uid
-            and request.params.get("entra_error") != "password_disabled"
-            and request.params.get("service") != "1"
         ):
             safe_redirect = sanitize_redirect_path(redirect, default="")
             login_url = "/auth_entra/login"
@@ -285,23 +296,21 @@ class EntraSSOController(Controller):
         sitemap=False,
         readonly=False,
     )
+    @protected_oauth_log_scope
     def entra_callback(self, code=None, state=None, error=None, error_description=None, **kw):
         ensure_db()
         # Always pop flow state immediately so it is strictly one-time use.
         flow = request.session.pop(_SESSION_FLOW_KEY, None)
 
         if error:
-            _logger.warning(
-                "Entra SSO callback returned error=%s description=%s",
-                error,
-                (error_description or "")[:200],
-            )
+            safe_error = provider_error_log(error, error_description)
+            _logger.warning("Entra SSO callback returned an error: %s", safe_error)
             if _branded_page_active(
                 request.env["res.users"].sudo()._entra_get_config()
             ):
                 return _signin_error_page(
                     classify_callback_error(error, error_description),
-                    f"error={error} description={(error_description or '')[:160]}",
+                    f"identity provider error: {safe_error}",
                 )
             return _login_error_redirect("entra_denied")
 
@@ -345,6 +354,7 @@ class EntraSSOController(Controller):
                 code=code,
                 code_verifier=code_verifier,
             )
+            remember_mapping(token_data)
             claims = verify_id_token(
                 token_data["id_token"],
                 tenant_id=config.tenant_id,
@@ -354,9 +364,8 @@ class EntraSSOController(Controller):
                 jwks_cache=_JWKS_CACHE,
                 require_oid=False,
             )
+            remember_mapping(claims)
             if not (isinstance(claims.get("oid"), str) and claims.get("oid", "").strip()):
-                id_claim_names = jwt_claim_names(token_data.get("id_token"))
-                access_claim_names = jwt_claim_names(token_data.get("access_token"))
                 claims = supplement_identity_claims(
                     claims,
                     access_token=token_data.get("access_token"),
@@ -370,32 +379,32 @@ class EntraSSOController(Controller):
                     else "access_token"
                 )
                 _logger.warning(
-                    "Entra SSO ID token had no oid claim; used %s identifier instead. "
-                    "id_token claims=%s access_token claims=%s",
+                    "Entra SSO ID token had no oid claim; used %s identifier instead.",
                     source,
-                    ",".join(id_claim_names),
-                    ",".join(access_claim_names),
                 )
         except EntraOIDCError as exc:
-            _logger.warning("Entra SSO token verification failed (%s): %s", exc.code, exc)
+            error_code = safe_error_code(exc.code)
+            _logger.warning("Entra SSO token verification failed (%s).", error_code)
             if _branded_page_active(config):
-                return _signin_error_page("generic", f"token verification failed ({exc.code})")
+                return _signin_error_page("generic", f"token verification failed ({error_code})")
             return _login_error_redirect("token_failed")
 
         try:
             user = users_model._entra_match_and_pin_user(claims)
             one_time_token = user._entra_issue_login_token()
+            remember_secrets(one_time_token)
             request.env.cr.commit()
         except EntraOIDCError as exc:
+            error_code = safe_error_code(exc.code)
             _logger.warning(
-                "Entra SSO user match rejected (%s) for oid=%s upn=%s: %s",
-                exc.code,
-                claims.get("oid"),
-                claims.get("preferred_username") or claims.get("email"),
-                exc,
+                "Entra SSO user match rejected (%s) for identity=%s.",
+                error_code,
+                short_hash(claims.get("oid")),
             )
             if _branded_page_active(config):
-                return _signin_error_page(classify_match_error(exc.code), f"user match ({exc.code})")
+                return _signin_error_page(
+                    classify_match_error(exc.code), f"user match ({error_code})"
+                )
             if exc.code == "user_inactive":
                 return _login_error_redirect("inactive")
             return _login_error_redirect("unauthorized")
@@ -408,16 +417,15 @@ class EntraSSOController(Controller):
             }
             auth_info = authenticate(request.session, request.env, credential)
         except AccessDenied:
-            _logger.warning("Entra SSO authenticate() denied for login=%s.", user.login)
+            _logger.warning("Entra SSO authenticate() denied for uid=%s.", user.id)
             if _branded_page_active(config):
                 return _signin_error_page("generic", "authenticate denied")
             return _login_error_redirect("unauthorized")
 
         _logger.info(
-            "Entra SSO login succeeded for uid=%s login=%s oid=%s.",
+            "Entra SSO login succeeded for uid=%s identity=%s.",
             auth_info["uid"],
-            user.login,
-            claims.get("oid"),
+            short_hash(claims.get("oid")),
         )
         target = _get_login_redirect_url(auth_info["uid"], safe_redirect)
         resp = request.redirect(target, 303)
@@ -434,6 +442,7 @@ class EntraSSOController(Controller):
         sitemap=False,
         readonly=False,
     )
+    @protected_oauth_log_scope
     def entra_backchannel_logout(self, **kw):
         ensure_db()
         logout_token = request.params.get("logout_token")
@@ -460,11 +469,14 @@ class EntraSSOController(Controller):
                 jwks_cache=_JWKS_CACHE,
             )
         except EntraOIDCError as exc:
-            _logger.warning("Entra SSO back-channel logout rejected (%s): %s", exc.code, exc)
+            _logger.warning(
+                "Entra SSO back-channel logout rejected (%s).", safe_error_code(exc.code)
+            )
             return Response(
                 "Invalid logout_token", status=400, headers={"Cache-Control": "no-store"}
             )
 
+        remember_mapping(claims)
         users_model._entra_invalidate_sessions_for_claims(claims)
         request.env.cr.commit()
         return Response("", status=200, headers={"Cache-Control": "no-store"})
@@ -482,13 +494,19 @@ class EntraBrandingAssets(Controller):
     )
     def brand_logo(self, company=None, **kw):
         ensure_db()
-        target = None
-        if company and str(company).isdigit():
-            candidate = request.env["res.company"].sudo().browse(int(company)).exists()
-            target = candidate or None
-        if target is None:
-            target = _branding_company()
-        logo = target._entra_login_logo_bytes() if target else None
+        not_found = Response(
+            "Not Found", status=404, headers={"Cache-Control": "no-store"}
+        )
+        value = str(company) if company is not None else ""
+        if not re.fullmatch(r"[1-9][0-9]{0,9}", value):
+            return not_found
+        company_id = int(value)
+        if company_id > 2147483647:
+            return not_found
+        target = _branding_company()
+        if not target or target.id != company_id:
+            return not_found
+        logo = target._entra_login_logo_bytes()
         if logo is None:
             from odoo.tools.misc import file_path
 

@@ -885,7 +885,7 @@ def test_allowlist_matching_rules():
     assert login_in_allowlist(" Optivantage-Assistant ", allow)
     # non-listed users, including admin, never match
     assert not login_in_allowlist("admin", allow)
-    assert not login_in_allowlist("dov@optivantagesolutions.com", allow)
+    assert not login_in_allowlist("employee@example.com", allow)
     assert not login_in_allowlist("", allow)
     assert not login_in_allowlist(None, allow)
     # empty allowlist matches nobody

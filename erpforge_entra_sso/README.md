@@ -9,6 +9,7 @@ Open-source (**Apache-2.0**) Odoo 20.0 Community addon for **Microsoft Entra ID 
 - **Strict claim validation**: validates `iss`, `tid`, `aud`, `exp`, `nbf`, `iat`, `nonce`, and `oid`, and rejects non-`RS256` tokens (including `alg: none`).
 - **Zero auto-signup**: matches pre-provisioned active internal Odoo users by `entra_oid` (or case-insensitive `login`/`email` on first sign-in, pinning `entra_oid` immediately). Unknown or inactive users are rejected with an audit log.
 - **SSO-only mode**: blocks local password authentication in `res.users._check_credentials`, hides the local login form and saved-user switcher on `/web/login`, and disables `/web/reset_password` and `/web/signup`.
+- **Safer OAuth server logs**: Sign-in logs record the reason, error code and, when needed, a short hash. Odoo's HTTP access logs omit the query strings of Microsoft sign-in and logout requests.
 - **CLI/SSM break-glass recovery**: disabled by default; an operator with host/container shell access can temporarily enable local password login for `admin` (`uid=2`) or an `entra_sso_exempt` user, with `WARNING` audit logs on enable, use, and disable.
 - **OIDC Back-Channel Logout**: `POST /auth_entra/backchannel_logout` validates Entra logout tokens and rotates the user's session nonce to invalidate all active Odoo sessions across workers.
 
@@ -42,11 +43,11 @@ Environment variables take precedence over `ir.config_parameter`. The client sec
 
 Set the system parameter \`erpforge_entra_sso.sso_only_strict\` to \`true\` together with SSO-only mode. It is off by default to preserve existing installations.
 
-In strict mode, \`/web/login\` shows only **Sign in with Microsoft**. All POST requests to \`/web/login\`, \`/web/session/authenticate\`, and passkey logins are refused, regardless of the password allowlist or the web break-glass flag. Microsoft sign-in is unchanged. Non-interactive API access (\`/xmlrpc\`, \`/jsonrpc\`, \`/json/2\`) works with a valid API key belonging to the active internal user; passwords are refused.
+In strict mode, \`/web/login\` shows the branded sign-in page with only the **Employee Sign In** button. All POST requests to \`/web/login\`, \`/web/session/authenticate\`, and passkey logins are refused, regardless of the password allowlist or the web break-glass flag. Microsoft sign-in is unchanged. Non-interactive API access (\`/xmlrpc\`, \`/jsonrpc\`, \`/json/2\`) works with a valid API key belonging to the active internal user; passwords are refused.
 
 To recover access, use the server shell to set \`erpforge_entra_sso.sso_only_strict\` and \`erpforge_entra_sso.sso_only\` to \`false\`.
 
-Alternatives: `scripts/break_glass.py enable` turns strict mode off and enables break-glass login for the administrator. An archived administrator must also be reactivated from the server. `scripts/break_glass.py status` shows the stored strict flag and whether strict mode is effective. `enable` also records whether strict mode was on. `disable` turns break-glass off and restores strict mode if it was on before `enable`. If that earlier state was not recorded, `disable` leaves strict mode off and prints a warning in its status output.
+Alternatives: `scripts/break_glass.py enable` turns strict mode off and enables break-glass login for the administrator. An archived administrator must also be reactivated from the server. `scripts/break_glass.py status` shows the stored strict flag and whether strict mode is effective. `enable` also records whether strict mode was on. `disable` turns break-glass off and restores strict mode if it was on before `enable`. If that earlier state was not recorded, `disable` leaves strict mode off and prints a warning in its status output. Running enable again while break-glass is already on changes nothing and keeps the originally recorded state. If strict mode was switched on manually during the break-glass session, disable leaves strict mode on and says so.
 
 The environment variable `ERPFORGE_ENTRA_SSO_ONLY=false` overrides the database setting and turns SSO-only off, which also turns strict mode off, because strict mode requires SSO-only. Conversely, if `ERPFORGE_ENTRA_SSO_ONLY=true`, changing only the database parameter `erpforge_entra_sso.sso_only` does not disable SSO-only.
 

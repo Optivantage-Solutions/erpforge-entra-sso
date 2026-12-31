@@ -21,6 +21,7 @@ from lib.config import (
     load_entra_config,
     strict_credential_allowed,
 )
+from lib.log_safety import safe_login_type
 
 
 def _config(**overrides):
@@ -124,7 +125,7 @@ def _http_request(method="POST", login="optivantage-assistant"):
 
 
 @pytest.mark.parametrize(
-    "login", ["admin", "optivantage-assistant", "info@iconplumbing.com"]
+    "login", ["admin", "optivantage-assistant", "employee@example.com"]
 )
 def test_strict_refuses_every_login_post(login):
     config = _config(**{"erpforge_entra_sso.break_glass_enabled": "true"})
@@ -149,6 +150,7 @@ def test_strict_refuses_every_login_post(login):
             "ensure_db": lambda: None,
             "login_in_allowlist": lambda value, allow: value in allow,
             "_logger": logging.getLogger(__name__),
+            "safe_login_type": safe_login_type,
             "_login_error_redirect": lambda code: ("redirect", code),
         },
     )
@@ -189,14 +191,15 @@ def test_session_authenticate(strict, expected):
             "AccessDenied": AccessDenied,
             "_": lambda text: text,
             "_logger": logging.getLogger(__name__),
+            "safe_login_type": safe_login_type,
         },
     )
     if expected == "denied":
         with pytest.raises(AccessDenied):
-            controller.authenticate("icon_prod", "optivantage-assistant", "secret")
+            controller.authenticate("example_db", "optivantage-assistant", "secret")
     else:
         assert (
-            controller.authenticate("icon_prod", "admin", "secret") == "parent-called"
+            controller.authenticate("example_db", "admin", "secret") == "parent-called"
         )
 
 
@@ -270,6 +273,7 @@ def test_model_strict_authentication(uid, cred, env_info, expected):
             "AccessDenied": AccessDenied,
             "_": lambda text: text,
             "_logger": logging.getLogger(__name__),
+            "safe_login_type": safe_login_type,
             "Any": object,
         },
     )
@@ -291,6 +295,7 @@ def test_passkey_login_entry_is_blocked():
             "AccessDenied": AccessDenied,
             "_": lambda text: text,
             "_logger": logging.getLogger(__name__),
+            "safe_login_type": safe_login_type,
         },
     )
     model.sudo = lambda: model
