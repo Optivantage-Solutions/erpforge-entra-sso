@@ -19,20 +19,22 @@ class IrMailServer(models.Model):
     @api.model
     def _erpforge_outgoing_mail_blocked(self) -> bool:
         icp = self.env["ir.config_parameter"].sudo()
-        return is_outgoing_mail_blocked(
-            get_param=lambda key, default="": icp.get_param(key, default),
-        )
+        return is_outgoing_mail_blocked(get_param=icp.get_str)
 
-    def connect(self, *args, **kwargs):
+    def _connect__(self, *args, **kwargs):
         if self._erpforge_outgoing_mail_blocked():
-            _logger.warning("Blocked outgoing SMTP connect(): outgoing mail is disabled in this environment.")
+            _logger.warning(
+                "Blocked outgoing SMTP _connect__(): outgoing mail is disabled in this environment."
+            )
             raise UserError(_("Outgoing mail is blocked in this environment."))
-        return super().connect(*args, **kwargs)
+        return super()._connect__(*args, **kwargs)
 
     @api.model
     def send_email(self, message, *args, **kwargs):
         if self._erpforge_outgoing_mail_blocked():
-            _logger.warning("Blocked outgoing SMTP send_email(): outgoing mail is disabled in this environment.")
+            _logger.warning(
+                "Blocked outgoing SMTP send_email(): outgoing mail is disabled in this environment."
+            )
             return False
         return super().send_email(message, *args, **kwargs)
 

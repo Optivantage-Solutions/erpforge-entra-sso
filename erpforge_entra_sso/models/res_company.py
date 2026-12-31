@@ -110,7 +110,7 @@ class ResCompany(models.Model):
         display = (company.entra_login_display_name or company.name or "").strip()
         return resolve_environment_banner(
             display_name=display,
-            get_param=(lambda key, default="": icp.get_param(key, default)) if icp else None,
+            get_param=icp.get_str if icp is not None else None,
         )
 
     def _entra_current_environment_banner(self) -> dict:
@@ -122,9 +122,7 @@ class ResCompany(models.Model):
             company = self.sudo().search([], order="id", limit=1)
         if not company:
             icp = self.env["ir.config_parameter"].sudo()
-            return resolve_environment_banner(
-                get_param=lambda key, default="": icp.get_param(key, default),
-            )
+            return resolve_environment_banner(get_param=icp.get_str)
         return company._entra_environment_banner()
 
     def _entra_login_branding(self) -> dict:
