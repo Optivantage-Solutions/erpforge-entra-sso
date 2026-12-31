@@ -9,6 +9,7 @@ import secrets
 import time
 from urllib.parse import urlencode
 
+import odoo
 from odoo import SUPERUSER_ID, _
 
 try:
@@ -16,9 +17,11 @@ try:
     from odoo.addons.auth_signup.controllers.main import AuthSignupHome as Home
 except ImportError:  # pragma: no cover - auth_signup is optional
     from odoo.addons.web.controllers.home import Home
+from odoo.addons.web.controllers.session import Session
 from odoo.addons.web.controllers.utils import _get_login_redirect_url, ensure_db
 from odoo.exceptions import AccessDenied
 from odoo.http import Controller, request, route
+from odoo.http.router import db_filter
 from odoo.http.session import authenticate
 from werkzeug.wrappers import Response
 
@@ -75,6 +78,13 @@ class EntraSSOHome(Home):
         allowlist = users_model._entra_password_totp_allowlist()
         posted_allowlisted = login_in_allowlist(posted_login, allowlist)
 
+        if request.httprequest.method == "POST" and config.strict_sso:
+            _logger.warning(
+                "Entra strict SSO rejected POST /web/login from %s.",
+                request.httprequest.environ.get("REMOTE_ADDR", "unknown"),
+            )
+            return _login_error_redirect("password_disabled")
+
         if (
             request.httprequest.method == "POST"
             and config.sso_only
@@ -95,13 +105,19 @@ class EntraSSOHome(Home):
                 login_url = f"{login_url}?{urlencode({'redirect': safe_redirect})}"
             response.qcontext["entra_sso_enabled"] = config.is_configured
             response.qcontext["entra_sso_only"] = config.sso_only
-            response.qcontext["entra_break_glass"] = config.break_glass_enabled
+            response.qcontext["entra_break_glass"] = (
+                config.break_glass_enabled and not config.strict_sso
+            )
             service_requested = request.params.get("service") == "1"
             response.qcontext["entra_service_link"] = bool(
-                config.sso_only and not config.break_glass_enabled and allowlist
+                config.sso_only
+                and not config.strict_sso
+                and not config.break_glass_enabled
+                and allowlist
             )
             response.qcontext["entra_service_form"] = bool(
                 config.sso_only
+                and not config.strict_sso
                 and not config.break_glass_enabled
                 and allowlist
                 and (service_requested or posted_allowlisted)
@@ -139,6 +155,27 @@ class EntraSSOHome(Home):
         if callable(parent):
             return parent(*args, **kw)
         return request.redirect("/web/login", 303)
+
+
+class EntraSSOSession(Session):
+    """Refuse browser session creation by password in strict SSO mode."""
+
+    @route("/web/session/authenticate", type="jsonrpc", auth="none", readonly=False)
+    def authenticate(self, db, login, password, base_location=None):
+        if db and db_filter([db]):
+            registry = odoo.modules.registry.Registry(db)
+            with registry.cursor() as cr:
+                env = odoo.api.Environment(cr, SUPERUSER_ID, {})
+                config = env["res.users"]._entra_get_config()
+            if config.strict_sso:
+                _logger.warning(
+                    "Entra strict SSO rejected POST /web/session/authenticate from %s.",
+                    request.httprequest.environ.get("REMOTE_ADDR", "unknown"),
+                )
+                raise AccessDenied(
+                    _("Local password login is disabled. Please sign in with Microsoft.")
+                )
+        return super().authenticate(db, login, password, base_location=base_location)
 
 
 class EntraSSOController(Controller):

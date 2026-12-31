@@ -22,6 +22,7 @@ SSO_ONLY_PARAM = "erpforge_entra_sso.sso_only"
 BREAK_GLASS_PARAM = "erpforge_entra_sso.break_glass_enabled"
 PASSWORD_TOTP_LOGINS_PARAM = "erpforge_entra_sso.password_totp_logins"
 PROMPT_PARAM = "erpforge_entra_sso.prompt"
+SSO_ONLY_STRICT_PARAM = "erpforge_entra_sso.sso_only_strict"
 
 DEFAULT_PROMPT = "select_account"
 ALLOWED_PROMPTS = frozenset({"select_account", "login", "consent", "none"})
@@ -56,6 +57,12 @@ class EntraConfig:
     base_url: str
     break_glass_enabled: bool
     prompt: str = DEFAULT_PROMPT
+    strict: bool = False
+
+    @property
+    def strict_sso(self) -> bool:
+        """Strict mode: Microsoft only in the browser, API keys only for RPC."""
+        return self.sso_only and self.strict
 
     def __repr__(self) -> str:
         """Return a debug representation with the client secret redacted."""
@@ -110,6 +117,26 @@ def resolve_prompt(raw: str | None) -> str:
     if value in ALLOWED_PROMPTS:
         return "" if value == "none" else value
     return DEFAULT_PROMPT
+
+
+def strict_credential_allowed(
+    *,
+    credential_type: str,
+    interactive: bool,
+    api_key_uid: int | None,
+    user_uid: int,
+    user_active: bool,
+    user_share: bool,
+) -> bool:
+    """Decide local credential access in strict mode. Entra OIDC is handled separately."""
+    return bool(
+        credential_type == "password"
+        and not interactive
+        and api_key_uid
+        and api_key_uid == user_uid
+        and user_active
+        and not user_share
+    )
 
 
 def load_entra_config(
@@ -171,6 +198,7 @@ def load_entra_config(
         base_url=base_url,
         break_glass_enabled=break_glass_enabled,
         prompt=prompt,
+        strict=parse_bool(_param(SSO_ONLY_STRICT_PARAM, "false"), default=False),
     )
 
 
