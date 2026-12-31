@@ -13,10 +13,16 @@
                 <title><t t-out="branding['welcome']"/></title>
                 <link rel="stylesheet" type="text/css" href="/erpforge_entra_sso/static/src/css/branded_login.css"/>
             </head>
-            <body class="o_entra_brand_body"
+            <body t-att-class="'o_entra_brand_body' + (' o_entra_has_env_ribbon' if branding.get('environment_banner') else '')"
                   t-attf-style="--entra-button-bg: #{branding['button_bg']}; --entra-button-fg: #{branding['button_fg']}; --entra-accent: #{branding['accent']};">
+                <div t-if="branding.get('environment_banner')" class="o_entra_env_ribbon" role="status">
+                    <t t-out="branding['environment_banner']"/>
+                </div>
                 <main class="o_entra_brand_main">
                     <div class="o_entra_brand_card">
+                        <div t-if="branding.get('environment_label')" class="o_entra_brand_env_badge">
+                            <t t-out="branding['environment_label']"/>
+                        </div>
                         <img class="o_entra_brand_logo"
                              t-attf-src="/erpforge_entra_sso/brand/logo?company=#{branding['company_id']}"
                              t-att-alt="branding['logo_alt']"/>
@@ -24,7 +30,12 @@
                     </div>
                 </main>
                 <footer class="o_entra_brand_footer">
-                    This is an internal system for <t t-out="branding['display_name']"/> employees, hosted and managed by
+                    <t t-if="branding.get('environment_label')">
+                        This is a <t t-out="branding['environment_label']"/> copy of an internal system for <t t-out="branding['display_name']"/> employees, hosted and managed by
+                    </t>
+                    <t t-else="">
+                        This is an internal system for <t t-out="branding['display_name']"/> employees, hosted and managed by
+                    </t>
                     <a href="https://www.optivantagesolutions.com" rel="noopener">Optivantage Solutions</a>
                 </footer>
             </body>

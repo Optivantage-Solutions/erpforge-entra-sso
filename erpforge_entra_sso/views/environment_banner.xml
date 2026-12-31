@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<odoo>
+    <!-- Reusable, config-driven non-production ribbon rendered on web.layout
+         only when ERPFORGE_ENVIRONMENT_LABEL, erpforge_entra_sso.environment_label,
+         or database.is_neutralized is active. Production renders nothing. -->
+    <template id="environment_banner_layout" inherit_id="web.layout" name="ErpForge Environment Banner">
+        <xpath expr="//head" position="inside">
+            <t t-set="erpforge_env_banner" t-value="request and request.env and request.env['res.company'].sudo()._entra_current_environment_banner()"/>
+            <t t-if="erpforge_env_banner and erpforge_env_banner.get('active')">
+                <meta name="robots" content="noindex, nofollow, noarchive"/>
+                <meta name="erpforge-environment" t-att-content="erpforge_env_banner['label']"/>
+            </t>
+        </xpath>
+        <xpath expr="//body" position="inside">
+            <t t-set="erpforge_env_banner" t-value="request and request.env and request.env['res.company'].sudo()._entra_current_environment_banner()"/>
+            <t t-if="erpforge_env_banner and erpforge_env_banner.get('active')">
+                <div id="erpforge-environment-ribbon"
+                     role="status"
+                     style="position:fixed;top:0;left:0;right:0;height:28px;line-height:28px;background:#c62828;color:#ffffff;text-align:center;font-weight:700;font-size:12px;letter-spacing:1.2px;z-index:2147483647;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 12px;">
+                    <t t-out="erpforge_env_banner['banner_text']"/>
+                </div>
+                <style>
+                    body { padding-top: 28px !important; }
+                    body .o_main_navbar { margin-top: 0; }
+                </style>
+            </t>
+        </xpath>
+    </template>
+</odoo>

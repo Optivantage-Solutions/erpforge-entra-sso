@@ -16,6 +16,7 @@ from ..lib.branding import (
     resolve_branding,
     safe_homepage_url,
 )
+from ..lib.config import resolve_environment_banner
 
 
 class ResCompany(models.Model):
@@ -100,10 +101,35 @@ class ResCompany(models.Model):
                     _("Company homepage must be a web address such as https://example.com.")
                 )
 
+    def _entra_environment_banner(self) -> dict:
+        """Return config-driven non-production ribbon info for this company."""
+        self.ensure_one()
+        company = self.sudo()
+        env = getattr(self, "env", None)
+        icp = env["ir.config_parameter"].sudo() if env is not None else None
+        display = (company.entra_login_display_name or company.name or "").strip()
+        return resolve_environment_banner(
+            display_name=display,
+            get_param=icp.get_str if icp is not None else None,
+        )
+
+    def _entra_current_environment_banner(self) -> dict:
+        """Return the environment banner dict for the active/main company."""
+        company = self.env.company
+        if not company:
+            company = self.env.ref("base.main_company", raise_if_not_found=False)
+        if not company:
+            company = self.sudo().search([], order="id", limit=1)
+        if not company:
+            icp = self.env["ir.config_parameter"].sudo()
+            return resolve_environment_banner(get_param=icp.get_str)
+        return company._entra_environment_banner()
+
     def _entra_login_branding(self) -> dict:
         """Return the public branding values for this company, with fallbacks."""
         self.ensure_one()
         company = self.sudo()
+        env_info = company._entra_environment_banner()
         values = resolve_branding(
             display_name=company.entra_login_display_name,
             welcome_headline=company.entra_login_welcome_headline,
@@ -112,6 +138,8 @@ class ResCompany(models.Model):
             homepage_url=company.entra_login_homepage_url,
             company_website=company.website,
             support_contact=company.entra_login_support_contact,
+            environment_label=env_info["label"],
+            environment_banner=env_info["banner_text"],
         )
         colors = button_colors(company.entra_login_brand_color)
         values.update(

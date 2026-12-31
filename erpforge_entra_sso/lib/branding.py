@@ -127,6 +127,8 @@ def resolve_branding(
     company_website=None,
     support_contact=None,
     welcome_headline=None,
+    environment_label=None,
+    environment_banner=None,
 ) -> dict:
     """Apply the fixed fallbacks for the branded sign-in page.
 
@@ -136,14 +138,22 @@ def resolve_branding(
     """
     name = _clean(display_name) or _clean(company_name) or DEFAULT_DISPLAY_NAME
     homepage = safe_homepage_url(homepage_url) or safe_homepage_url(company_website)
+    env_label = _clean(environment_label)
+    env_banner = _clean(environment_banner)
+    welcome = welcome_text(name, welcome_headline)
+    if env_label and env_label.casefold() not in welcome.casefold():
+        welcome = f"{welcome} ({env_label})"
     return {
         "display_name": name,
-        "welcome": welcome_text(name, welcome_headline),
+        "welcome": welcome,
         "description": _clean(description),
         "homepage": homepage,
         "support_contact": _clean(support_contact) or DEFAULT_SUPPORT_CONTACT,
         "logo_alt": f"{name} logo",
         "article": indefinite_article(name),
+        "environment_label": env_label,
+        "environment_banner": env_banner,
+        "is_staging": bool(env_label),
     }
 
 

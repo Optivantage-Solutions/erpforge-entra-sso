@@ -105,3 +105,36 @@ a:focus-visible, .o_entra_brand_button:focus-visible {
   .o_entra_brand_title { font-size: 1.35rem; }
   .o_entra_brand_logo { max-height: 76px; max-width: 200px; }
 }
+
+.o_entra_env_ribbon {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  min-height: 28px;
+  line-height: 28px;
+  padding: 0 12px;
+  background: #c62828;
+  color: #ffffff;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  z-index: 2147483647;
+}
+body.o_entra_has_env_ribbon {
+  padding-top: 28px;
+}
+.o_entra_brand_env_badge {
+  display: inline-block;
+  margin: 0 auto 14px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: #fde8e8;
+  color: #9b1c1c;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid #f8b4b4;
+}
