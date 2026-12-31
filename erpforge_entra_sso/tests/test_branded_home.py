@@ -586,7 +586,7 @@ def test_no_sign_in_template_appends_a_possessive_to_the_name():
                 assert not tail.startswith(("'", "’")), path
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-@pytest.mark.parametrize("state", ["enabled", "disabled", "no_legacy"])
+@pytest.mark.parametrize("state", ["enabled", "disabled", "no_legacy", "uninstalled", "reused_id"])
 def test_earlier_home_actions_redirect_independently_of_module_order(state):
     source = (ADDON_ROOT / "static/src/js/branded_home.js").read_text()
     redirect = source[source.index("// Redirect the earlier home page"):]
@@ -594,6 +594,24 @@ def test_earlier_home_actions_redirect_independently_of_module_order(state):
         "enabled": {"action_id": 90, "legacy_action_id": 93, "legacy_path": "home"},
         "disabled": None,
         "no_legacy": {"action_id": 90},
+        "uninstalled": {
+            "action_id": 90,
+            "legacy_action_id": 93,
+            "legacy_path": "home",
+            "legacy_aliases": ["optivantage_home.action_home", "optivantage_home.home"],
+            "legacy_tag": "optivantage_home.home",
+            "legacy_installed": False,
+            "legacy_saved": True,
+        },
+        "reused_id": {
+            "action_id": 90,
+            "legacy_action_id": False,
+            "legacy_path": "home",
+            "legacy_aliases": ["optivantage_home.action_home", "optivantage_home.home"],
+            "legacy_tag": "optivantage_home.home",
+            "legacy_installed": False,
+            "legacy_saved": True,
+        },
     }
     runner = """const assert = require("node:assert/strict");
 const vm = require("node:vm");
@@ -631,17 +649,23 @@ const browser = {
     replaceState(state, title, url) { replacements.push(url); },
   },
 };
-vm.runInNewContext(data.source, { home, patch, ActionPlugin, Boolean, router, browser, String });
+const rpc = async (url, params) => {
+  assert.equal(params.method, "entra_get_legacy_home_redirects");
+  return home;
+};
+vm.runInNewContext(data.source, { home, patch, ActionPlugin, Boolean, router, browser, String, rpc, Promise });
 const plugin = new ActionPlugin();
 plugin.setup();
 assert.equal(setups, 1);
+(async () => {
 for (const request of [
   93, "optivantage_home.action_home", "optivantage_home.home", "home",
   { type: "ir.actions.client", id: 93 },
 ]) {
   const options = { clearBreadcrumbs: true, onActionReady() {}, newStack: [] };
-  const result = plugin.doAction(request, options);
-  assert.equal(result.action, data.enabled ? 90 : request);
+  const result = await plugin.doAction(request, options);
+  const numeric = request === 93 || (typeof request === "object" && request !== null);
+  assert.equal(result.action, data.enabled && !(data.reused && numeric) ? 90 : request);
 }
 const other = { clearBreadcrumbs: false };
 assert.equal(plugin.doAction(10, other).action, 10);
@@ -649,7 +673,6 @@ assert.equal(plugin.doAction(10, other).options, other);
 const windowAction = { type: "ir.actions.act_window", id: 93 };
 assert.equal(plugin.doAction(windowAction).action, windowAction);
 
-(async () => {
   calls.length = 0;
   const legacyRoutes = [
     "home", 93, "93", "optivantage_home.action_home", "optivantage_home.home",
@@ -658,7 +681,10 @@ assert.equal(plugin.doAction(windowAction).action, windowAction);
   for (const action of legacyRoutes) {
     for (const state of [{ action }, { actionStack: [{ action }] }]) {
       const result = await plugin.loadState(state);
-      if (data.enabled) {
+      const reused = data.reused && ["93", "action-93"].includes(String(action));
+      if (reused) {
+        assert.equal(result.state, state);
+      } else if (data.enabled) {
         assert.equal(result, true);
         assert.equal(calls.at(-1).action, 90);
         assert.equal(calls.at(-1).options.replace, true);
@@ -696,6 +722,21 @@ assert.equal(plugin.doAction(windowAction).action, windowAction);
     assert.equal(result.state, state);
   }
   assert.equal(replacements.length, replacementCount);
+
+  if (data.enabled && home.legacy_saved) {
+    // The server reports that another action took over every old identifier
+    // after this page loaded. The open page must respect the current result.
+    const original = { ...home };
+    Object.assign(home, { legacy_action_id: false, legacy_path: "", legacy_aliases: [] });
+    const before = replacements.length;
+    for (const action of ["home", 93, "action-93", "optivantage_home.action_home"]) {
+      const state = { action };
+      assert.equal((await plugin.loadState(state)).state, state);
+    }
+    assert.equal((await plugin.doAction("home")).action, "home");
+    assert.equal(replacements.length, before);
+    Object.assign(home, original);
+  }
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;
@@ -704,7 +745,12 @@ assert.equal(plugin.doAction(windowAction).action, windowAction);
     result = subprocess.run(
         ["node", "-e", runner],
         input=json.dumps(
-            {"source": redirect, "home": sessions[state], "enabled": state == "enabled"}
+            {
+                "source": redirect,
+                "home": sessions[state],
+                "enabled": state in ("enabled", "uninstalled", "reused_id"),
+                "reused": state == "reused_id",
+            }
         ),
         text=True,
         capture_output=True,
@@ -787,3 +833,77 @@ def test_standard_home_has_back_button_inside_apps():
     assert button.get("t-if") == "this.entraShowBackHome"
     assert button.get("aria-label") == "Back to Home"
     assert "entraOpenBrandedHome" in button.get("t-on-click")
+
+
+def test_saved_legacy_home_redirects_survive_uninstall(home):
+    module = home.module
+    env = home.env
+    env.__class__ = type("SudoEnv", (type(env),), {"__call__": lambda self, **kw: self})
+    env.models["ir.config_parameter"] = params = ConfigParams()
+
+    class Actions(list):
+        def browse(self, id):
+            return Actions(action for action in self if action.id == id)
+
+        def exists(self):
+            return self
+
+        def search(self, domain):
+            field, operator, value = domain[0]
+            assert operator == "="
+            return Actions(action for action in self if getattr(action, field, "") == value)
+
+    actions = Actions([env.home, env.custom])
+    env.models["ir.actions.actions"] = actions
+
+    # Databases that never installed the earlier module do not get redirects.
+    assert module.legacy_home_redirects(env) is None
+    assert params.values == {}
+
+    env.legacy.path = "home"
+    actions.append(env.legacy)
+    env.refs[module.LEGACY_HOME_ACTION] = env.legacy
+
+    # Runtime saves the mapping, and installing or upgrading saves it as well.
+    installed = module.legacy_home_redirects(env)
+    assert installed["legacy_action_id"] == 93
+    assert json.loads(params.values[module.LEGACY_HOME_MAPPING]) == {
+        "action_id": 93,
+        "path": "home",
+        "xml_id": "optivantage_home.action_home",
+        "tag": "optivantage_home.home",
+    }
+    params.values.clear()
+    home.users()._entra_save_legacy_home()
+    root = ET.parse(ADDON_ROOT / "views/branded_home.xml").getroot()
+    assert any(
+        node.get("name") == "_entra_save_legacy_home" for node in root.findall("function")
+    )
+
+    del env.refs[module.LEGACY_HOME_ACTION]
+    actions.remove(env.legacy)
+    removed = module.legacy_home_redirects(env)
+    assert removed == {
+        "legacy_action_id": 93,
+        "legacy_path": "home",
+        "legacy_aliases": ["optivantage_home.action_home", "optivantage_home.home"],
+        "legacy_tag": "optivantage_home.home",
+        "legacy_installed": False,
+        "legacy_saved": True,
+    }
+
+    replacement = Action(93, "Contacts", "example.contacts")
+    actions.append(replacement)
+    reused = home.users().entra_get_legacy_home_redirects()
+    assert reused["legacy_action_id"] is False
+    assert reused["legacy_path"] == "home"
+    assert reused["legacy_aliases"] == removed["legacy_aliases"]
+
+    replacement.path = "home"
+    env.refs[module.LEGACY_HOME_ACTION] = replacement
+    env.refs[module.LEGACY_HOME_TAG] = replacement
+    reused = module.legacy_home_redirects(env)
+    assert reused["legacy_action_id"] is False
+    assert reused["legacy_path"] == ""
+    assert reused["legacy_aliases"] == []
+    assert params.values[module.LEGACY_HOME_MAPPING]

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Standard branded home screen for internal users."""
 
+import json
 import re
 
 from odoo import _, api, fields, models
@@ -23,6 +24,7 @@ DEFAULT_HOSTING_PROVIDER = "Optivantage Solutions"
 DEFAULT_HOSTING_URL = "https://optivantagesolutions.com"
 HOSTING_FOOTER = "Hosted and managed by {provider}"
 LEGACY_SETTINGS_MIGRATED = "erpforge_entra_sso.legacy_home_text_migrated"
+LEGACY_HOME_MAPPING = "erpforge_entra_sso.legacy_home_mapping"
 LEGACY_TEXT = {
     "welcome_title": ("entra_home_greeting", DEFAULT_HOME_TITLE),
     "welcome_subtitle": (
@@ -53,6 +55,88 @@ def legacy_home_action(env):
         if action._name == "ir.actions.client" and action.tag == LEGACY_HOME_TAG:
             return action
     return None
+
+
+def saved_legacy_home(env):
+    raw = env["ir.config_parameter"].sudo().get_str(LEGACY_HOME_MAPPING)
+    if not raw:
+        return None
+    try:
+        mapping = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if (
+        isinstance(mapping, dict)
+        and isinstance(mapping.get("action_id"), int)
+        and not isinstance(mapping.get("action_id"), bool)
+        and mapping["action_id"] > 0
+        and all(isinstance(mapping.get(key), str) for key in ("path", "xml_id", "tag"))
+    ):
+        return mapping
+    return None
+
+
+def save_legacy_home(env, refresh=False):
+    """Remember the earlier home action so its links survive uninstalling it."""
+    legacy = legacy_home_action(env)
+    saved = saved_legacy_home(env)
+    if not legacy:
+        return saved
+    mapping = {
+        "action_id": legacy.id,
+        "path": legacy.path or "",
+        "xml_id": LEGACY_HOME_ACTION,
+        "tag": legacy.tag,
+    }
+    if not saved or (refresh and saved != mapping):
+        env["ir.config_parameter"].sudo().set_str(
+            LEGACY_HOME_MAPPING, json.dumps(mapping, sort_keys=True)
+        )
+        return mapping
+    return saved
+
+
+def legacy_home_redirects(env):
+    """Return redirect values, excluding identifiers now used by other actions."""
+    mapping = save_legacy_home(env, refresh=True)
+    if not mapping:
+        return None
+    env = env(su=True)
+    legacy = legacy_home_action(env)
+    current_id = legacy.id if legacy else False
+    actions = env["ir.actions.actions"]
+    action_id = mapping["action_id"]
+    existing = actions.browse(action_id).exists()
+    id_available = not existing or action_id == current_id
+
+    path = mapping["path"]
+    if path:
+        owners = actions.search([("path", "=", path)])
+        if any(owner.id != current_id for owner in owners):
+            path = ""
+
+    aliases = []
+    for alias in dict.fromkeys([mapping["xml_id"], mapping["tag"]]):
+        if not alias:
+            continue
+        owner = env.ref(alias, raise_if_not_found=False) if "." in alias else False
+        if owner and owner.id != current_id:
+            continue
+        if owner and owner._name != "ir.actions.client":
+            continue
+        path_owners = actions.search([("path", "=", alias)])
+        if any(other.id != current_id for other in path_owners):
+            continue
+        aliases.append(alias)
+
+    return {
+        "legacy_action_id": action_id if id_available else False,
+        "legacy_path": path,
+        "legacy_aliases": aliases,
+        "legacy_tag": mapping["tag"],
+        "legacy_installed": bool(current_id),
+        "legacy_saved": True,
+    }
 
 
 def main_company(env):
@@ -109,6 +193,18 @@ class ResUsers(models.Model):
             if users:
                 legacy = legacy_home_action(self.env)
                 users.write({"action_id": legacy.id if legacy else False})
+
+    @api.model
+    def _entra_save_legacy_home(self):
+        save_legacy_home(self.env, refresh=True)
+
+    @api.model
+    def entra_get_legacy_home_redirects(self):
+        if not self.env.user._is_internal():
+            raise AccessError(_("The home screen is only available to internal users."))
+        if not branded_home_enabled(self.env):
+            return False
+        return legacy_home_redirects(self.env) or False
 
     @api.model
     def _entra_migrate_legacy_home_text(self):
@@ -346,6 +442,7 @@ class IrModuleModule(models.Model):
             ])
             legacy = legacy_home_action(env)
             if installed and legacy:
+                save_legacy_home(env, refresh=True)
                 env["res.users"]._entra_migrate_legacy_home_text()
                 if branded_home_enabled(env):
                     users = env["res.users"].with_context(active_test=False).search([
@@ -354,6 +451,17 @@ class IrModuleModule(models.Model):
                     if users:
                         users.write({"action_id": env.ref(HOME_ACTION).id})
         return result
+
+    def module_uninstall(self):
+        names = set(self.sudo().mapped("name"))
+        if "optivantage_home" in names and "erpforge_entra_sso" not in names:
+            env = self.env(su=True)
+            if env["ir.module.module"].search_count([
+                ("name", "=", "erpforge_entra_sso"),
+                ("state", "in", ("installed", "to upgrade")),
+            ]):
+                save_legacy_home(env, refresh=True)
+        return super().module_uninstall()
 
 
 class ResConfigSettings(models.TransientModel):

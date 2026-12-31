@@ -4,7 +4,7 @@
 from odoo import models
 from odoo.http import request
 
-from .branded_home import legacy_home_action
+from .branded_home import legacy_home_redirects, save_legacy_home
 
 
 class IrHttp(models.AbstractModel):
@@ -24,9 +24,10 @@ class IrHttp(models.AbstractModel):
             )
             if company and action and company.sudo().entra_branded_home:
                 branded_home = {"action_id": action.id, "path": action.sudo().path or ""}
-                legacy = legacy_home_action(self.env)
+                legacy = legacy_home_redirects(self.env)
                 if legacy:
-                    branded_home["legacy_action_id"] = legacy.id
-                    branded_home["legacy_path"] = legacy.path or ""
+                    branded_home.update(legacy)
                 info["erpforge_branded_home"] = branded_home
+            else:
+                save_legacy_home(self.env)
         return info

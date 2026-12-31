@@ -6,6 +6,7 @@ import { patch } from "@web/core/utils/patch";
 import { browser } from "@web/core/browser/browser";
 import { router } from "@web/core/browser/router";
 import { session } from "@web/session";
+import { rpc } from "@web/core/network/rpc";
 import { ActionPlugin, standardActionServiceProps } from "@web/webclient/actions/action_plugin";
 import { NavBar } from "@web/webclient/navbar/navbar";
 
@@ -100,7 +101,7 @@ patch(NavBar.prototype, {
         };
         homeListeners.add(listener);
         onWillUnmount(() => homeListeners.delete(listener));
-        if (home && home.legacy_action_id) {
+        if (home && (home.legacy_saved ? home.legacy_installed : home.legacy_action_id)) {
             // Let the earlier module render its app menu; this module supplies
             // the back button inside apps.
             Object.defineProperty(this, "optivantageShowBackHome", {
@@ -132,26 +133,72 @@ patch(NavBar.prototype, {
 
 // Redirect the earlier home page while this feature is enabled.
 // Intercepting actions works regardless of the order in which the modules load.
-if (home && home.legacy_action_id) {
+if (home && (home.legacy_saved || home.legacy_action_id)) {
     patch(ActionPlugin.prototype, {
         setup() {
             super.setup(...arguments);
             const doAction = this.doAction;
             const loadState = this.loadState;
-            const legacyId = home.legacy_action_id;
-            this.doAction = (actionRequest, options = {}) => {
-                const isLegacy =
-                    actionRequest === legacyId ||
-                    actionRequest === "optivantage_home.action_home" ||
-                    actionRequest === "optivantage_home.home" ||
-                    (Boolean(home.legacy_path) && actionRequest === home.legacy_path) ||
-                    (actionRequest &&
-                        typeof actionRequest === "object" &&
-                        actionRequest.type === "ir.actions.client" &&
-                        actionRequest.id === legacyId);
-                if (!isLegacy) {
-                    return doAction(actionRequest, options);
+
+            function aliases(mapping) {
+                return mapping.legacy_aliases || ["optivantage_home.action_home", "optivantage_home.home"];
+            }
+
+            function isLegacyAction(actionRequest, mapping) {
+                if (!mapping) {
+                    return false;
                 }
+                const legacyId = mapping.legacy_action_id;
+                return (
+                    (Boolean(legacyId) && actionRequest === legacyId) ||
+                    (typeof actionRequest === "string" && aliases(mapping).includes(actionRequest)) ||
+                    (Boolean(mapping.legacy_path) && actionRequest === mapping.legacy_path) ||
+                    Boolean(
+                        legacyId &&
+                            actionRequest &&
+                            typeof actionRequest === "object" &&
+                            actionRequest.type === "ir.actions.client" &&
+                            actionRequest.id === legacyId &&
+                            (!mapping.legacy_tag ||
+                                !actionRequest.tag ||
+                                actionRequest.tag === mapping.legacy_tag)
+                    )
+                );
+            }
+
+            function isLegacyRoute(value, mapping) {
+                if (!mapping || !value) {
+                    return false;
+                }
+                const routes = [];
+                if (mapping.legacy_action_id) {
+                    routes.push(
+                        String(mapping.legacy_action_id),
+                        `action-${mapping.legacy_action_id}`
+                    );
+                }
+                for (const alias of aliases(mapping)) {
+                    routes.push(alias, `action-${alias}`);
+                }
+                if (mapping.legacy_path) {
+                    routes.push(mapping.legacy_path);
+                }
+                return routes.includes(value);
+            }
+
+            function currentMapping() {
+                if (!home.legacy_saved) {
+                    return Promise.resolve(home);
+                }
+                return rpc("/web/dataset/call_kw/res.users/entra_get_legacy_home_redirects", {
+                    model: "res.users",
+                    method: "entra_get_legacy_home_redirects",
+                    args: [],
+                    kwargs: {},
+                });
+            }
+
+            function redirectOptionsFor(options) {
                 const redirectOptions = {
                     ...options,
                     clearBreadcrumbs: true,
@@ -159,25 +206,33 @@ if (home && home.legacy_action_id) {
                 };
                 delete redirectOptions.newStack;
                 delete redirectOptions.index;
-                return doAction(home.action_id, redirectOptions);
+                return redirectOptions;
+            }
+
+            this.doAction = (actionRequest, options = {}) => {
+                if (!isLegacyAction(actionRequest, home)) {
+                    return doAction(actionRequest, options);
+                }
+                if (!home.legacy_saved) {
+                    return doAction(home.action_id, redirectOptionsFor(options));
+                }
+                return currentMapping().then((mapping) => {
+                    if (!isLegacyAction(actionRequest, mapping)) {
+                        return doAction(actionRequest, options);
+                    }
+                    return doAction(home.action_id, redirectOptionsFor(options));
+                });
             };
             // URL loading and browser history use Odoo's internal action manager,
             // bypassing the instance's doAction method above.
             this.loadState = async (state = router.current) => {
                 const action = state?.action ?? state?.actionStack?.at(-1)?.action;
                 const value = action === undefined || action === null ? "" : String(action);
-                const legacyRoutes = [
-                    String(legacyId),
-                    "optivantage_home.action_home",
-                    "optivantage_home.home",
-                    `action-${legacyId}`,
-                    "action-optivantage_home.action_home",
-                    "action-optivantage_home.home",
-                ];
-                if (home.legacy_path) {
-                    legacyRoutes.push(home.legacy_path);
-                }
-                if (value && legacyRoutes.includes(value)) {
+                if (isLegacyRoute(value, home)) {
+                    const mapping = await currentMapping();
+                    if (!isLegacyRoute(value, mapping)) {
+                        return loadState(state);
+                    }
                     // Odoo pushes a new history entry when the URL changes.
                     // Replace the old URL first so Back and Forward keep working.
                     const action = home.path || home.action_id;

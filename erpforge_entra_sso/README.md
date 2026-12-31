@@ -122,4 +122,6 @@ The branded home is a separate page that internal users see after signing in. It
 
 The branded Home greets the signed-in user with "Welcome, {first name}" and shows a small footer, "Hosted and managed by Optivantage Solutions", linking to https://optivantagesolutions.com. Administrators can change the greeting, description, hosting provider, hosting link and footer text in Settings. Inside an app, the top-left desktop button returns to the branded Home; on Home it opens the app menu. Phones keep their app menu, which includes Home. The first installation or upgrade while `optivantage_home` is installed copies any customized text from that module, so uninstalling the earlier module afterwards keeps these features. When the earlier module is uninstalled, any users still assigned to its home action are moved to the branded Home.
 
+The module saves the earlier Home action's identifier, path, external id and client tag in the system parameter `erpforge_entra_sso.legacy_home_mapping`. Old links therefore keep redirecting after `optivantage_home` is uninstalled, unless another action now uses that identifier. Run `scripts/check_home_before_uninstall.py` to verify a database before uninstalling the earlier module.
+
 The legal company name is not changed. Set the display name to the friendly public name.
