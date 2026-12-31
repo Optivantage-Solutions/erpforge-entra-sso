@@ -3,6 +3,8 @@ import { Component, onMounted, onWillStart, proxy, useProps } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { patch } from "@web/core/utils/patch";
+import { browser } from "@web/core/browser/browser";
+import { router } from "@web/core/browser/router";
 import { session } from "@web/session";
 import { ActionPlugin, standardActionServiceProps } from "@web/webclient/actions/action_plugin";
 import { NavBar } from "@web/webclient/navbar/navbar";
@@ -92,16 +94,18 @@ if (home && home.legacy_action_id) {
         setup() {
             super.setup(...arguments);
             const doAction = this.doAction;
+            const loadState = this.loadState;
+            const legacyId = home.legacy_action_id;
             this.doAction = (actionRequest, options = {}) => {
                 const isLegacy =
-                    actionRequest === home.legacy_action_id ||
+                    actionRequest === legacyId ||
                     actionRequest === "optivantage_home.action_home" ||
                     actionRequest === "optivantage_home.home" ||
                     (Boolean(home.legacy_path) && actionRequest === home.legacy_path) ||
                     (actionRequest &&
                         typeof actionRequest === "object" &&
                         actionRequest.type === "ir.actions.client" &&
-                        actionRequest.id === home.legacy_action_id);
+                        actionRequest.id === legacyId);
                 if (!isLegacy) {
                     return doAction(actionRequest, options);
                 }
@@ -113,6 +117,38 @@ if (home && home.legacy_action_id) {
                 delete redirectOptions.newStack;
                 delete redirectOptions.index;
                 return doAction(home.action_id, redirectOptions);
+            };
+            // URL loading and browser history use Odoo's internal action manager,
+            // bypassing the instance's doAction method above.
+            this.loadState = async (state = router.current) => {
+                const action = state?.action ?? state?.actionStack?.at(-1)?.action;
+                const value = action === undefined || action === null ? "" : String(action);
+                const legacyRoutes = [
+                    String(legacyId),
+                    "optivantage_home.action_home",
+                    "optivantage_home.home",
+                    `action-${legacyId}`,
+                    "action-optivantage_home.action_home",
+                    "action-optivantage_home.home",
+                ];
+                if (home.legacy_path) {
+                    legacyRoutes.push(home.legacy_path);
+                }
+                if (value && legacyRoutes.includes(value)) {
+                    // Odoo pushes a new history entry when the URL changes.
+                    // Replace the old URL first so Back and Forward keep working.
+                    const action = home.path || home.action_id;
+                    const nextState = { actionStack: [{ action }], action };
+                    const nextUrl = router.stateToUrl(nextState);
+                    browser.history.replaceState({ nextState }, "", nextUrl);
+                    await doAction(home.action_id, {
+                        clearBreadcrumbs: true,
+                        loadState: true,
+                        replace: true,
+                    });
+                    return true;
+                }
+                return loadState(state);
             };
         },
     });

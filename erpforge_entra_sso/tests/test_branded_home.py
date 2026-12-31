@@ -580,11 +580,27 @@ let setups = 0;
 class ActionPlugin {
   setup() {
     setups++;
-    this.doAction = (action, options) => ({ action, options });
+    this.doAction = (action, options) => {
+      const result = { action, options };
+      calls.push(result);
+      return result;
+    };
+    this.loadState = async (state = router.current) => ({ state });
   }
 }
 const home = data.home;
-vm.runInNewContext(data.source, { home, patch, ActionPlugin, Boolean });
+const calls = [];
+const router = {
+  current: { action: "home" },
+  stateToUrl(state) { return "/odoo/" + state.action; },
+};
+const replacements = [];
+const browser = {
+  history: {
+    replaceState(state, title, url) { replacements.push(url); },
+  },
+};
+vm.runInNewContext(data.source, { home, patch, ActionPlugin, Boolean, router, browser, String });
 const plugin = new ActionPlugin();
 plugin.setup();
 assert.equal(setups, 1);
@@ -601,6 +617,58 @@ assert.equal(plugin.doAction(10, other).action, 10);
 assert.equal(plugin.doAction(10, other).options, other);
 const windowAction = { type: "ir.actions.act_window", id: 93 };
 assert.equal(plugin.doAction(windowAction).action, windowAction);
+
+(async () => {
+  calls.length = 0;
+  const legacyRoutes = [
+    "home", 93, "93", "optivantage_home.action_home", "optivantage_home.home",
+    "action-93", "action-optivantage_home.action_home", "action-optivantage_home.home",
+  ];
+  for (const action of legacyRoutes) {
+    for (const state of [{ action }, { actionStack: [{ action }] }]) {
+      const result = await plugin.loadState(state);
+      if (data.enabled) {
+        assert.equal(result, true);
+        assert.equal(calls.at(-1).action, 90);
+        assert.equal(calls.at(-1).options.replace, true);
+        assert.equal(calls.at(-1).options.clearBreadcrumbs, true);
+      } else {
+        assert.equal(result.state, state);
+        assert.equal(calls.length, 0);
+      }
+    }
+  }
+  const initial = await plugin.loadState();
+  if (data.enabled) {
+    assert.equal(initial, true);
+  } else {
+    assert.equal(initial.state, router.current);
+  }
+  if (data.enabled) {
+    assert.ok(replacements.length > 0);
+    assert.ok(replacements.every((url) => url === "/odoo/90"));
+  } else {
+    assert.equal(replacements.length, 0);
+  }
+  const replacementCount = replacements.length;
+  for (const state of [
+    { action: "contacts" },
+    { action: "action-10" },
+    { action: "action-94" },
+    { action: 10 },
+    { action: "workspace" },
+    { model: "res.partner" },
+    { action: "contacts", actionStack: [{ action: "home" }, { action: "contacts" }] },
+    {},
+  ]) {
+    const result = await plugin.loadState(state);
+    assert.equal(result.state, state);
+  }
+  assert.equal(replacements.length, replacementCount);
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
 """
     result = subprocess.run(
         ["node", "-e", runner],

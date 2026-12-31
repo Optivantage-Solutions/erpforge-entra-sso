@@ -23,7 +23,7 @@ class IrHttp(models.AbstractModel):
                 "erpforge_entra_sso.action_branded_home", raise_if_not_found=False
             )
             if company and action and company.sudo().entra_branded_home:
-                branded_home = {"action_id": action.id}
+                branded_home = {"action_id": action.id, "path": action.sudo().path or ""}
                 legacy = legacy_home_action(self.env)
                 if legacy:
                     branded_home["legacy_action_id"] = legacy.id
