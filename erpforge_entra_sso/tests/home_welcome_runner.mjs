@@ -18,6 +18,7 @@ function load(login, uid = 2, db = "example_db") {
   session = {
     db,
     uid,
+    erpforge_branded_home: input.branded ? { action_id: 90 } : undefined,
     erpforge_home_welcome: input.disabled ? undefined : {
       company_id: 1,
       text: "Welcome to your Example Company workspace",
@@ -93,6 +94,7 @@ for (const step of input.steps) {
   if (op === "load") load(a, b, c);
   else if (op === "list") go("list", a ?? 1);
   else if (op === "form") go("form", a ?? 2);
+  else if (op === "branded-home") go("client", 90, "erpforge_entra_sso.branded_home");
   else if (op === "home") go("client", 1, "menu");
   else if (op === "repeat") env.bus.dispatchEvent(new Event("ACTION_MANAGER:UI-UPDATED"));
   else if (op === "open") navbar.entraSetHomeMenuOpen(true);

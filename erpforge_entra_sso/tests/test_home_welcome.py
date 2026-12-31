@@ -135,6 +135,8 @@ def session(loaded, company, *, uid=2, internal=True):
             self.user = user
 
         def ref(self, name, raise_if_not_found=False):
+            if name == "erpforge_entra_sso.action_branded_home":
+                return None
             assert name == "base.main_company"
             return company
 
@@ -235,6 +237,9 @@ def test_home_welcome_assets_are_loaded_in_community_backend():
         "erpforge_entra_sso/static/src/js/home_welcome.js",
         "erpforge_entra_sso/static/src/xml/home_welcome.xml",
         "erpforge_entra_sso/static/src/css/home_welcome.css",
+        "erpforge_entra_sso/static/src/js/branded_home.js",
+        "erpforge_entra_sso/static/src/xml/branded_home.xml",
+        "erpforge_entra_sso/static/src/css/branded_home.css",
     }
     for asset in assets:
         assert (ADDON_ROOT.parent / asset).is_file()
@@ -368,7 +373,9 @@ def test_home_welcome_resets_on_new_signin(loaded):
     http.env = types.SimpleNamespace(
         uid=2,
         user=types.SimpleNamespace(_is_internal=lambda: True),
-        ref=lambda *args, **kwargs: company,
+        ref=lambda name, **kwargs: (
+            company if name == "base.main_company" else None
+        ),
     )
     assert http.session_info()["erpforge_home_welcome"]["login_id"] == first
 

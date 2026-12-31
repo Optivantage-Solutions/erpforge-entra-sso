@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+    <t t-name="erpforge_entra_sso.AppsMenuHomeLink" t-inherit="web.NavBar.AppsMenu" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('o_navbar_apps_menu')]//DropdownItem" position="before">
+            <DropdownItem t-if="this.entraBrandedHomeEnabled"
+                          class="'o_erpforge_home_link'"
+                          onSelected="() => this.entraOpenBrandedHome()"
+                          attrs="{}">Home</DropdownItem>
+        </xpath>
+    </t>
+
+    <t t-name="erpforge_entra_sso.SidebarHomeLink" t-inherit="web.NavBar.AppsMenu.Sidebar" t-inherit-mode="extension">
+        <xpath expr="//button[hasclass('o_sidebar_close')]" position="before">
+            <button t-if="this.entraBrandedHomeEnabled" type="button"
+                    class="btn btn-link o_erpforge_home_link"
+                    t-on-click.stop="this.entraOpenBrandedHome">Home</button>
+        </xpath>
+    </t>
+
+    <t t-name="erpforge_entra_sso.BrandedHome">
+        <div class="o_action o_erpforge_branded_home" t-att-style="this.homeStyle">
+            <main class="o_erpforge_branded_home_content">
+                <header class="o_erpforge_branded_home_header">
+                    <t t-if="this.state.data and this.state.data.enabled">
+                        <div class="o_erpforge_branded_home_logo">
+                            <img t-att-src="this.state.data.logo" t-att-alt="this.state.data.name or 'Logo'"/>
+                        </div>
+                        <h1 t-if="this.state.data.name" dir="auto" t-out="this.state.data.name"/>
+                        <p>Choose an app to get started.</p>
+                    </t>
+                </header>
+                <div t-if="this.state.failed" class="o_erpforge_branded_home_empty" role="alert">
+                    <p>The apps could not be loaded. You can still open them from the top menu.</p>
+                    <button type="button" class="btn btn-primary" t-on-click="this.load">Try again</button>
+                </div>
+                <t t-elif="this.state.data and this.state.data.enabled">
+                    <ul t-if="this.state.data.apps.length" class="o_erpforge_branded_home_grid" aria-label="Apps">
+                        <li t-foreach="this.state.data.apps" t-as="app" t-key="app.id">
+                            <a class="o_erpforge_branded_home_tile"
+                               t-att-href="app.href"
+                               t-att-data-menu-id="app.id"
+                               t-on-click="(ev) => this.openApp(app, ev)">
+                                <span class="o_erpforge_branded_home_icon">
+                                    <img t-if="app.icon" t-att-src="app.icon" alt=""/>
+                                    <i t-elif="app.icon_class" class="oi o_erpforge_branded_home_font_icon"
+                                       t-att-data-icon="app.icon_class" t-att-style="app.icon_style" aria-hidden="true"/>
+                                    <span t-else="" aria-hidden="true" t-out="app.name.slice(0, 1)"/>
+                                </span>
+                                <span class="o_erpforge_branded_home_name" dir="auto" t-out="app.name"/>
+                            </a>
+                        </li>
+                    </ul>
+                    <p t-else="" class="o_erpforge_branded_home_empty">No apps are available for your account.</p>
+                </t>
+            </main>
+        </div>
+    </t>
+</templates>

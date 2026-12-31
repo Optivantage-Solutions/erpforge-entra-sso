@@ -1,0 +1,170 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+.o_erpforge_branded_home {
+    --erpforge-home-color: #1f3a5f;
+    display: block;
+    flex: 1 1 auto;
+    width: 100%;
+    height: 100%;
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 40px 24px 56px;
+    background:
+        linear-gradient(
+            160deg,
+            color-mix(in srgb, var(--erpforge-home-color) 18%, #ffffff),
+            color-mix(in srgb, var(--erpforge-home-color) 5%, #ffffff) 70%
+        );
+    color: #252831;
+}
+.o_erpforge_branded_home_content {
+    width: 100%;
+    max-width: 1080px;
+    margin: 0 auto;
+}
+.o_erpforge_branded_home_header {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    margin-bottom: 32px;
+}
+.o_erpforge_branded_home_logo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 16px 28px;
+    margin-bottom: 20px;
+    background: #ffffff;
+    border-radius: 16px;
+    border-bottom: 4px solid var(--erpforge-home-color);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.06);
+}
+.o_erpforge_branded_home_logo img {
+    display: block;
+    max-width: min(260px, 100%);
+    max-height: 88px;
+    object-fit: contain;
+}
+.o_erpforge_branded_home_header h1 {
+    margin: 0 0 8px;
+    font-size: 30px;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+}
+.o_erpforge_branded_home_header p {
+    margin: 0;
+    color: #4b505c;
+    font-size: 15px;
+}
+.o_erpforge_branded_home_grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 18px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.o_erpforge_branded_home_grid > li {
+    display: flex;
+    min-width: 0;
+}
+.o_erpforge_branded_home_tile {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    min-height: 150px;
+    box-sizing: border-box;
+    padding: 20px 12px;
+    background: #ffffff;
+    border: 1px solid color-mix(in srgb, var(--erpforge-home-color) 15%, #ffffff);
+    border-radius: 14px;
+    color: #252831;
+    text-align: center;
+    text-decoration: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+.o_erpforge_branded_home_tile:hover,
+.o_erpforge_branded_home_tile:focus-visible {
+    color: #252831;
+    border-color: var(--erpforge-home-color);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
+    text-decoration: none;
+}
+.o_erpforge_branded_home_tile:focus-visible {
+    outline: 3px solid var(--erpforge-home-color);
+    outline-offset: 2px;
+}
+.o_erpforge_branded_home_icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 64px;
+    height: 64px;
+    font-size: 30px;
+    font-weight: 600;
+}
+.o_erpforge_branded_home_icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: 12px;
+}
+.o_erpforge_branded_home_font_icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    border-radius: 12px;
+}
+.o_erpforge_branded_home_name {
+    font-size: 15px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+}
+.o_erpforge_branded_home_empty {
+    text-align: center;
+    padding: 24px;
+    background: #ffffff;
+    border-radius: 12px;
+}
+@media (max-width: 576px) {
+    .o_erpforge_branded_home {
+        padding: 20px 14px 32px;
+    }
+    .o_erpforge_branded_home_header {
+        margin-bottom: 22px;
+    }
+    .o_erpforge_branded_home_logo {
+        padding: 12px 20px;
+        margin-bottom: 14px;
+    }
+    .o_erpforge_branded_home_logo img {
+        max-width: min(190px, 100%);
+        max-height: 64px;
+    }
+    .o_erpforge_branded_home_header h1 {
+        font-size: 23px;
+    }
+    .o_erpforge_branded_home_grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+    }
+    .o_erpforge_branded_home_tile {
+        min-height: 128px;
+        padding: 14px 8px;
+        gap: 10px;
+    }
+    .o_erpforge_branded_home_icon {
+        width: 54px;
+        height: 54px;
+    }
+}

@@ -1,4 +1,4 @@
 # SPDX-License-Identifier: Apache-2.0
-from . import main
+from . import branded_home, main
 
-__all__ = ["main"]
+__all__ = ["branded_home", "main"]

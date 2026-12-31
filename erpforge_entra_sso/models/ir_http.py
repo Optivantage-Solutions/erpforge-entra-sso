@@ -28,4 +28,9 @@ class IrHttp(models.AbstractModel):
                         marker = secrets.token_urlsafe(16)
                         request.session[LOGIN_MARKER] = marker
                     info["erpforge_home_welcome"] = {**welcome, "login_id": marker}
+                action = self.env.ref(
+                    "erpforge_entra_sso.action_branded_home", raise_if_not_found=False
+                )
+                if action and company.sudo().entra_branded_home:
+                    info["erpforge_branded_home"] = {"action_id": action.id}
         return info

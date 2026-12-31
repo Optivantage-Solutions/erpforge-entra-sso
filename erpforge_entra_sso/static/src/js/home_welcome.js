@@ -70,7 +70,9 @@ function screenOf(controller) {
 
 function isHomeMenu(controller) {
     const tag = controller?.action?.tag;
-    return tag === "menu" || tag === "home";
+    return (
+        tag === "erpforge_entra_sso.branded_home" || tag === "menu" || tag === "home"
+    );
 }
 
 const common = {
@@ -86,7 +88,8 @@ const common = {
     },
 
     get entraHomeMenuWelcomeVisible() {
-        return Boolean(welcome && !state.dismissed);
+        // With the branded home enabled, the branded page is the only home screen.
+        return Boolean(welcome && !state.dismissed && !session.erpforge_branded_home);
     },
 
     dismissEntraHomeWelcome() {
