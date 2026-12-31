@@ -17,6 +17,7 @@ from odoo.http import request
 from ..lib.config import (
     BREAK_GLASS_PARAM,
     PASSWORD_TOTP_LOGINS_PARAM,
+    SSO_ONLY_STRICT_PARAM,
     EntraConfig,
     load_entra_config,
     login_in_allowlist,
@@ -393,7 +394,9 @@ class ResUsers(models.Model):
     @api.model
     def _entra_enable_break_glass(self, reason: str = "CLI break-glass enabled") -> dict[str, Any]:
         """Enable temporary break-glass admin password login (CLI/SSM only)."""
-        self.env["ir.config_parameter"].sudo().set_str(BREAK_GLASS_PARAM, "true")
+        params = self.env["ir.config_parameter"].sudo()
+        params.set_str(SSO_ONLY_STRICT_PARAM, "false")
+        params.set_str(BREAK_GLASS_PARAM, "true")
         _logger.warning("Entra SSO BREAK-GLASS ENABLED via CLI: %s", reason)
         return self._entra_break_glass_status()
 
@@ -410,6 +413,8 @@ class ResUsers(models.Model):
         return {
             "is_configured": config.is_configured,
             "sso_only": config.sso_only,
+            "sso_only_strict": config.strict,
+            "strict_sso_effective": config.strict_sso,
             "break_glass_enabled": config.break_glass_enabled,
             "redirect_uri": config.redirect_uri,
         }

@@ -46,6 +46,10 @@ In strict mode, \`/web/login\` shows only **Sign in with Microsoft**. All POST r
 
 To recover access, use the server shell to set \`erpforge_entra_sso.sso_only_strict\` and \`erpforge_entra_sso.sso_only\` to \`false\`.
 
+Alternatives: `scripts/break_glass.py enable` turns strict mode off and enables break-glass login for the administrator. An archived administrator must also be reactivated from the server. `scripts/break_glass.py status` shows the stored strict flag and whether strict mode is effective. `disable` turns break-glass off but does not restore strict mode; set `erpforge_entra_sso.sso_only_strict` back to `true` after recovery.
+
+The environment variable `ERPFORGE_ENTRA_SSO_ONLY=false` overrides the database setting and turns SSO-only off, which also turns strict mode off, because strict mode requires SSO-only. Conversely, if `ERPFORGE_ENTRA_SSO_ONLY=true`, changing only the database parameter `erpforge_entra_sso.sso_only` does not disable SSO-only.
+
 ## Installation in ErpForge
 
 1. Copy or sync `addons/erpforge_entra_sso` into the host's extra-addons directory (default `/opt/erpforge/addons/erpforge_entra_sso`, mounted at `/mnt/extra-addons`).

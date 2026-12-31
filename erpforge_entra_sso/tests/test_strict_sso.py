@@ -298,3 +298,73 @@ def test_passkey_login_entry_is_blocked():
     with pytest.raises(AccessDenied):
         model._login({"type": "webauthn"}, {})
     assert model._login({"type": "entra_oidc"}, {}) == "parent-called"
+
+
+def test_environment_false_disables_sso_only_and_strict():
+    params = {SSO_ONLY_PARAM: "true", SSO_ONLY_STRICT_PARAM: "true"}
+    config = load_entra_config(
+        env={"ERPFORGE_ENTRA_SSO_ONLY": "false"},
+        get_param=lambda key, default="": params.get(key, default),
+    )
+    assert not config.sso_only
+    assert config.strict
+    assert not config.strict_sso
+
+
+def test_break_glass_enable_disables_strict_and_status_reports_it():
+    params = {
+        SSO_ONLY_PARAM: "true",
+        SSO_ONLY_STRICT_PARAM: "true",
+        "erpforge_entra_sso.break_glass_enabled": "false",
+    }
+
+    class Params:
+        def sudo(self):
+            return self
+
+        def set_str(self, key, value):
+            params[key] = value
+
+    class Users:
+        def __init__(self):
+            self.env = {"ir.config_parameter": Params()}
+
+        def _entra_get_config(self):
+            return load_entra_config(
+                env={}, get_param=lambda key, default="": params.get(key, default)
+            )
+
+    tree = ast.parse((ADDON_ROOT / "models/res_users.py").read_text())
+    cls = next(
+        n.name
+        for n in tree.body
+        if isinstance(n, ast.ClassDef)
+        and any(
+            isinstance(m, ast.FunctionDef) and m.name == "_entra_enable_break_glass"
+            for m in n.body
+        )
+    )
+    namespace = {
+        "_logger": logging.getLogger(__name__),
+        "BREAK_GLASS_PARAM": "erpforge_entra_sso.break_glass_enabled",
+        "SSO_ONLY_STRICT_PARAM": SSO_ONLY_STRICT_PARAM,
+        "api": SimpleNamespace(model=lambda fn: fn),
+        "Any": object,
+    }
+    for name in (
+        "_entra_enable_break_glass",
+        "_entra_disable_break_glass",
+        "_entra_break_glass_status",
+    ):
+        loaded = _method("models/res_users.py", cls, name, namespace)
+        setattr(Users, name, getattr(type(loaded), name))
+
+    users = Users()
+    assert users._entra_break_glass_status()["sso_only_strict"] is True
+    status = users._entra_enable_break_glass(reason="test")
+    assert status["break_glass_enabled"] is True
+    assert status["sso_only_strict"] is False
+    assert status["strict_sso_effective"] is False
+    status = users._entra_disable_break_glass()
+    assert status["break_glass_enabled"] is False
+    assert status["sso_only_strict"] is False
