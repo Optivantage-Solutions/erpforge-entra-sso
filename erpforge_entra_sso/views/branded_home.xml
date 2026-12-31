@@ -8,5 +8,7 @@
         <field name="target">current</field>
     </record>
     <function model="res.users" name="_entra_setup_branded_home"/>
+    <function model="res.users" name="_entra_save_legacy_home"/>
+    <function model="res.users" name="_entra_migrate_legacy_home_text"/>
     <function model="res.users" name="_entra_remove_obsolete_welcome_banner"/>
 </odoo>
