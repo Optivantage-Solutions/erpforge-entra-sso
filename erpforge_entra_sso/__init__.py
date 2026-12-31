@@ -7,3 +7,6 @@ if importlib.util.find_spec("odoo") is not None:
     __all__ = ["controllers", "models"]
 else:
     __all__ = []
+
+def uninstall_hook(env):
+    env["res.users"]._entra_clear_branded_home()

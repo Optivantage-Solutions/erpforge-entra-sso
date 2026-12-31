@@ -40,7 +40,7 @@
             <a t-att-href="entra_login_url or '/auth_entra/login'"
                class="o_entra_brand_button" role="button">Employee Sign In</a>
             <p class="o_entra_brand_visitor" t-if="branding['homepage']">
-                Not an employee? Visit <a t-att-href="branding['homepage']" rel="noopener"><t t-out="branding['display_name']"/>'s website</a>
+                Not an employee? Visit <a t-att-href="branding['homepage']" rel="noopener">the <t t-out="branding['display_name']"/> website</a>
             </p>
         </t>
     </template>
@@ -54,7 +54,7 @@
                     Optivantage Solutions at <t t-out="branding['support_contact']"/>.
                     <t t-if="branding['homepage']">
                         If you're not an employee, you can visit
-                        <a t-att-href="branding['homepage']" rel="noopener"><t t-out="branding['display_name']"/>'s website</a>.
+                        <a t-att-href="branding['homepage']" rel="noopener">the <t t-out="branding['display_name']"/> website</a>.
                     </t>
                 </p>
             </div>

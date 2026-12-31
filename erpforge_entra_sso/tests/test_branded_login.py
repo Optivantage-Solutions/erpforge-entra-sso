@@ -163,7 +163,7 @@ def test_settings_are_admin_only():
         "entra_login_brand_color",
     ):
         assert field in model
-    assert model.count('groups="base.group_system"') == 10
+    assert model.count('groups="base.group_system"') == 8
 
 
 def test_repo_uses_neutral_example_data():

@@ -97,7 +97,7 @@ While SSO-only is on (and break-glass is not showing the local form), `/web/logi
 
 - "Welcome to {display name}", unless an administrator sets the optional Welcome headline
 - One **Employee Sign In** button, which starts the Microsoft sign-in
-- "Not an employee? Visit {display name}'s website", hidden when no homepage is available
+- "Not an employee? Visit the {display name} website", hidden when no homepage is available
 - A footer: "This is an internal system for {display name} employees, hosted and managed by Optivantage Solutions", linking to https://www.optivantagesolutions.com
 
 Failed Microsoft sign-ins show a friendly error page with the same branding and footer. The reason is logged on the server and no error codes are shown.
@@ -116,6 +116,8 @@ Administrators set the branding in **Settings**, in the **Sign-in Page** section
 
 The Welcome headline is plain text, up to 120 characters. It changes only the heading and the browser title of the sign-in page; the footer, links and error page still use the display name.
 
-After sign-in, Odoo shows a slim, dismissible banner below the top navigation: "Welcome to your {display name} workspace". It uses the same display name (or the company name) and the brand color when one is set. This banner works with Odoo Community. The administrator setting **Show home-page welcome** is on by default.
+Branding and the branded Home use the main company's display name, falling back to the company name. Set these options while the main company is selected; changes apply after the user reloads the web client. Deploying this release requires upgrading the module (`-u erpforge_entra_sso`). The upgrade removes the welcome banner, its setting and its cached assets from 20.0.1.6.0; there is no banner after sign-in.
+
+The branded home is a separate page that internal users see after signing in. It shows the company logo, name and brand color, and a grid of the apps each user can open. The **Home** entry in the app menu returns to it on desktop and phone. Installing or upgrading the module sets it as the home action only for internal users whose home action is empty, and for the default user template when that template exists. New internal users also receive it. It replaces only the home action that the earlier `optivantage_home` module assigned automatically (`optivantage_home.action_home`); any other home action is kept. While the branded home is enabled, opening the earlier home page, including through its back button or a bookmark, opens the branded home instead. The administrator setting **Use branded home**, on the main company, is on by default. Turning it off restores the earlier home action when that module is installed, or clears the home action otherwise, and leaves users' own choices unchanged.
 
 The legal company name is not changed. Set the display name to the friendly public name.
