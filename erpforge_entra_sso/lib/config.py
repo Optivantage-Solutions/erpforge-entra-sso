@@ -23,6 +23,7 @@ BREAK_GLASS_PARAM = "erpforge_entra_sso.break_glass_enabled"
 PASSWORD_TOTP_LOGINS_PARAM = "erpforge_entra_sso.password_totp_logins"
 PROMPT_PARAM = "erpforge_entra_sso.prompt"
 SSO_ONLY_STRICT_PARAM = "erpforge_entra_sso.sso_only_strict"
+STRICT_BEFORE_BREAK_GLASS_PARAM = "erpforge_entra_sso.strict_before_break_glass"
 
 DEFAULT_PROMPT = "select_account"
 ALLOWED_PROMPTS = frozenset({"select_account", "login", "consent", "none"})

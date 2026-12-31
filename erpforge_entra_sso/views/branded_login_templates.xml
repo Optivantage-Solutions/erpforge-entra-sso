@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<odoo>
+    <!-- Shared page shell for the branded sign-in and error pages. Standalone HTML:
+         no external fonts or CDNs. All wording is fixed here; only branding values
+         come from the company fields. -->
+    <template id="branded_page_layout" name="Branded Sign-in Layout">
+        <html lang="en">
+            <head>
+                <meta charset="utf-8"/>
+                <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                <meta name="robots" content="noindex, nofollow"/>
+                <title><t t-out="branding['welcome']"/></title>
+                <link rel="stylesheet" type="text/css" href="/erpforge_entra_sso/static/src/css/branded_login.css"/>
+            </head>
+            <body class="o_entra_brand_body"
+                  t-attf-style="--entra-button-bg: #{branding['button_bg']}; --entra-button-fg: #{branding['button_fg']}; --entra-accent: #{branding['accent']};">
+                <main class="o_entra_brand_main">
+                    <div class="o_entra_brand_card">
+                        <img class="o_entra_brand_logo"
+                             t-attf-src="/erpforge_entra_sso/brand/logo?company=#{branding['company_id']}"
+                             t-att-alt="branding['logo_alt']"/>
+                        <t t-out="0"/>
+                    </div>
+                </main>
+                <footer class="o_entra_brand_footer">
+                    This is an internal system for <t t-out="branding['display_name']"/> employees, hosted and managed by
+                    <a href="https://www.optivantagesolutions.com" rel="noopener">Optivantage Solutions</a>
+                </footer>
+            </body>
+        </html>
+    </template>
+
+    <template id="branded_login" name="Branded Sign-in Page">
+        <t t-call="erpforge_entra_sso.branded_page_layout">
+            <h1 class="o_entra_brand_title"><t t-out="branding['welcome']"/></h1>
+            <p class="o_entra_brand_description" t-if="branding['description']">
+                <t t-out="branding['description']"/>
+            </p>
+            <a t-att-href="entra_login_url or '/auth_entra/login'"
+               class="o_entra_brand_button" role="button">Employee Sign In</a>
+            <p class="o_entra_brand_visitor" t-if="branding['homepage']">
+                Not an employee? Visit <a t-att-href="branding['homepage']" rel="noopener"><t t-out="branding['display_name']"/>'s website</a>
+            </p>
+        </t>
+    </template>
+
+    <template id="branded_signin_error" name="Branded Sign-in Error Page">
+        <t t-call="erpforge_entra_sso.branded_page_layout">
+            <h1 class="o_entra_brand_title">We couldn't sign you in.</h1>
+            <div class="o_entra_brand_error" role="alert">
+                <p style="margin: 0;">
+                    If you're a <t t-out="branding['display_name']"/> employee having trouble, please contact
+                    Optivantage Solutions at <t t-out="branding['support_contact']"/>.
+                    <t t-if="branding['homepage']">
+                        If you're not an employee, you can visit
+                        <a t-att-href="branding['homepage']" rel="noopener"><t t-out="branding['display_name']"/>'s website</a>.
+                    </t>
+                </p>
+            </div>
+            <a href="/auth_entra/login" class="o_entra_brand_button" role="button">Try signing in again</a>
+        </t>
+    </template>
+</odoo>

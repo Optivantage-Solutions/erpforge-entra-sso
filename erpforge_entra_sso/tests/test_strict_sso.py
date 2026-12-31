@@ -325,6 +325,9 @@ def test_break_glass_enable_disables_strict_and_status_reports_it():
         def set_str(self, key, value):
             params[key] = value
 
+        def get_str(self, key, default=""):
+            return params.get(key, default)
+
     class Users:
         def __init__(self):
             self.env = {"ir.config_parameter": Params()}
@@ -348,6 +351,7 @@ def test_break_glass_enable_disables_strict_and_status_reports_it():
         "_logger": logging.getLogger(__name__),
         "BREAK_GLASS_PARAM": "erpforge_entra_sso.break_glass_enabled",
         "SSO_ONLY_STRICT_PARAM": SSO_ONLY_STRICT_PARAM,
+        "STRICT_BEFORE_BREAK_GLASS_PARAM": "erpforge_entra_sso.strict_before_break_glass",
         "api": SimpleNamespace(model=lambda fn: fn),
         "Any": object,
     }
@@ -367,4 +371,5 @@ def test_break_glass_enable_disables_strict_and_status_reports_it():
     assert status["strict_sso_effective"] is False
     status = users._entra_disable_break_glass()
     assert status["break_glass_enabled"] is False
-    assert status["sso_only_strict"] is False
+    assert status["sso_only_strict"] is True
+    assert status["strict_restore"] == "Strict mode restored."

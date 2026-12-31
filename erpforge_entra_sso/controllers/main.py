@@ -25,6 +25,10 @@ from odoo.http.router import db_filter
 from odoo.http.session import authenticate
 from werkzeug.wrappers import Response
 
+from ..lib.branding import (
+    classify_callback_error,
+    classify_match_error,
+)
 from ..lib.config import login_in_allowlist
 from ..lib.oidc import (
     EntraOIDCError,
@@ -63,6 +67,47 @@ def _login_error_redirect(error_code: str) -> Response:
     return resp
 
 
+def _branding_company():
+    """Company whose branding is shown: the website's company for this host when
+    the website module is installed, otherwise the main company."""
+    env = request.env
+    company = None
+    website = getattr(request, "website", None)
+    if website is not None:
+        try:
+            company = website.sudo().company_id
+        except AttributeError:  # pragma: no cover - defensive
+            company = None
+    if not company:
+        company = env.ref("base.main_company", raise_if_not_found=False)
+    if not company:
+        company = env["res.company"].sudo().search([], order="id", limit=1)
+    return company.sudo()
+
+
+def _branded_page_active(config) -> bool:
+    """Branded page replaces the login card while SSO-only hides the local form."""
+    if not config.sso_only:
+        return False
+    return not (config.break_glass_enabled and not config.strict_sso)
+
+
+def _render_branded(template: str, status: int = 200, **extra):
+    company = _branding_company()
+    values = {"branding": company._entra_login_branding()}
+    values.update(extra)
+    resp = request.render(template, values)
+    resp.status_code = status
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _signin_error_page(kind: str, detail: str = ""):
+    """Friendly error page. The failure kind and details are only logged."""
+    _logger.warning("Entra SSO sign-in failed: kind=%s detail=%s", kind, detail[:200])
+    return _render_branded("erpforge_entra_sso.branded_signin_error")
+
+
 class EntraSSOHome(Home):
     """Extend Odoo login, signup, and password reset routes for SSO-only enforcement."""
 
@@ -96,6 +141,19 @@ class EntraSSOHome(Home):
                 request.httprequest.environ.get("REMOTE_ADDR", "unknown"),
             )
             return _login_error_redirect("password_disabled")
+
+        if (
+            request.httprequest.method == "GET"
+            and _branded_page_active(config)
+            and not request.session.uid
+            and request.params.get("entra_error") != "password_disabled"
+            and request.params.get("service") != "1"
+        ):
+            safe_redirect = sanitize_redirect_path(redirect, default="")
+            login_url = "/auth_entra/login"
+            if safe_redirect:
+                login_url = f"{login_url}?{urlencode({'redirect': safe_redirect})}"
+            return _render_branded("erpforge_entra_sso.branded_login", entra_login_url=login_url)
 
         response = super().web_login(redirect=redirect, **kw)
         if hasattr(response, "qcontext") and isinstance(response.qcontext, dict):
@@ -189,6 +247,8 @@ class EntraSSOController(Controller):
         )
         if not config.is_configured:
             _logger.error("Entra SSO login requested but Entra OIDC is not configured.")
+            if _branded_page_active(config):
+                return _signin_error_page("generic", "not configured")
             return _login_error_redirect("not_configured")
 
         state = secrets.token_urlsafe(32)
@@ -236,10 +296,19 @@ class EntraSSOController(Controller):
                 error,
                 (error_description or "")[:200],
             )
+            if _branded_page_active(
+                request.env["res.users"].sudo()._entra_get_config()
+            ):
+                return _signin_error_page(
+                    classify_callback_error(error, error_description),
+                    f"error={error} description={(error_description or '')[:160]}",
+                )
             return _login_error_redirect("entra_denied")
 
         if not isinstance(flow, dict) or not state or not code:
             _logger.warning("Entra SSO callback missing session flow, state, or code.")
+            if _branded_page_active(request.env["res.users"].sudo()._entra_get_config()):
+                return _signin_error_page("generic", "missing session flow, state, or code")
             return _login_error_redirect("state_mismatch")
 
         expected_state = flow.get("state")
@@ -256,6 +325,8 @@ class EntraSSOController(Controller):
             or (time.time() - float(created_at)) > _FLOW_MAX_AGE_SECONDS
         ):
             _logger.warning("Entra SSO callback failed state or TTL validation.")
+            if _branded_page_active(request.env["res.users"].sudo()._entra_get_config()):
+                return _signin_error_page("generic", "state or TTL validation failed")
             return _login_error_redirect("state_mismatch")
 
         users_model = request.env["res.users"].with_user(SUPERUSER_ID)
@@ -264,6 +335,8 @@ class EntraSSOController(Controller):
         )
         if not config.is_configured:
             _logger.error("Entra SSO callback received but Entra OIDC is not configured.")
+            if _branded_page_active(config):
+                return _signin_error_page("generic", "not configured")
             return _login_error_redirect("not_configured")
 
         try:
@@ -305,6 +378,8 @@ class EntraSSOController(Controller):
                 )
         except EntraOIDCError as exc:
             _logger.warning("Entra SSO token verification failed (%s): %s", exc.code, exc)
+            if _branded_page_active(config):
+                return _signin_error_page("generic", f"token verification failed ({exc.code})")
             return _login_error_redirect("token_failed")
 
         try:
@@ -319,6 +394,8 @@ class EntraSSOController(Controller):
                 claims.get("preferred_username") or claims.get("email"),
                 exc,
             )
+            if _branded_page_active(config):
+                return _signin_error_page(classify_match_error(exc.code), f"user match ({exc.code})")
             if exc.code == "user_inactive":
                 return _login_error_redirect("inactive")
             return _login_error_redirect("unauthorized")
@@ -332,6 +409,8 @@ class EntraSSOController(Controller):
             auth_info = authenticate(request.session, request.env, credential)
         except AccessDenied:
             _logger.warning("Entra SSO authenticate() denied for login=%s.", user.login)
+            if _branded_page_active(config):
+                return _signin_error_page("generic", "authenticate denied")
             return _login_error_redirect("unauthorized")
 
         _logger.info(
@@ -389,3 +468,47 @@ class EntraSSOController(Controller):
         users_model._entra_invalidate_sessions_for_claims(claims)
         request.env.cr.commit()
         return Response("", status=200, headers={"Cache-Control": "no-store"})
+
+
+class EntraBrandingAssets(Controller):
+    """Public logo for the branded sign-in page."""
+
+    @route(
+        "/erpforge_entra_sso/brand/logo",
+        type="http",
+        auth="none",
+        methods=["GET"],
+        sitemap=False,
+    )
+    def brand_logo(self, company=None, **kw):
+        ensure_db()
+        target = None
+        if company and str(company).isdigit():
+            candidate = request.env["res.company"].sudo().browse(int(company)).exists()
+            target = candidate or None
+        if target is None:
+            target = _branding_company()
+        logo = target._entra_login_logo_bytes() if target else None
+        if logo is None:
+            from odoo.tools.misc import file_path
+
+            path = file_path("erpforge_entra_sso/static/src/img/placeholder-logo.svg")
+            raw = Path_read(path)
+            mimetype = "image/svg+xml"
+        else:
+            raw, mimetype = logo
+        return Response(
+            raw,
+            status=200,
+            headers={
+                "Content-Type": mimetype,
+                "Cache-Control": "no-cache",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+            },
+        )
+
+
+def Path_read(path):
+    with open(path, "rb") as handle:
+        return handle.read()

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<odoo>
+    <record id="res_config_settings_view_form_entra_branding" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.entra.branding</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="base.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="inside">
+                <app string="Sign-in Page" name="erpforge_entra_sso" groups="base.group_system">
+                    <block title="Branded sign-in page" name="entra_branding_container">
+                        <setting id="entra_login_display_name" string="Display name"
+                                 help="Friendly public name shown on the sign-in page. Leave empty to use the company name.">
+                            <field name="entra_login_display_name" placeholder="Example Company"/>
+                        </setting>
+                        <setting id="entra_login_logo" string="Logo"
+                                 help="Leave empty to use the company logo.">
+                            <field name="entra_login_logo" widget="image" class="oe_avatar"/>
+                        </setting>
+                        <setting id="entra_login_description" string="Short description"
+                                 help="One or two sentences shown under the welcome line.">
+                            <field name="entra_login_description"/>
+                        </setting>
+                        <setting id="entra_login_homepage_url" string="Homepage URL"
+                                 help="Leave empty to use the company website. If both are empty, the website line is hidden.">
+                            <field name="entra_login_homepage_url" placeholder="https://example.com"/>
+                        </setting>
+                        <setting id="entra_login_support_contact" string="Support contact"
+                                 help="Shown on the sign-in error page. Leave empty to use the default Optivantage Solutions support contact.">
+                            <field name="entra_login_support_contact"/>
+                        </setting>
+                        <setting id="entra_login_brand_color" string="Brand color"
+                                 help="Optional hex color, for example #1f3a5f.">
+                            <field name="entra_login_brand_color" placeholder="#1f3a5f"/>
+                        </setting>
+                    </block>
+                </app>
+            </xpath>
+        </field>
+    </record>
+</odoo>
