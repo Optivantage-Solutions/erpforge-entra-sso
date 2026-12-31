@@ -21,6 +21,7 @@ from ..lib.config import (
     load_entra_config,
     login_in_allowlist,
     parse_login_allowlist,
+    strict_credential_allowed,
 )
 from ..lib.oidc import (
     EntraOIDCError,
@@ -191,6 +192,23 @@ class ResUsers(models.Model):
             )
         return len(users)
 
+    def _login(self, credential: dict, user_agent_env: dict):
+        # auth_passkey can verify webauthn without calling further _check_credentials
+        # overrides, depending on module loading order. Block it at login entry as well.
+        if (
+            isinstance(credential, dict)
+            and credential.get("type", "password") != "entra_oidc"
+            and credential.get("type") != "password"
+            and self.sudo()._entra_get_config().strict_sso
+        ):
+            _logger.warning(
+                "Entra strict SSO blocked local login type=%s.", credential.get("type")
+            )
+            raise AccessDenied(
+                _("Local password login is disabled. Please sign in with Microsoft.")
+            )
+        return super()._login(credential, user_agent_env)
+
     def _check_credentials(self, credential, env):
         cred_type = (
             credential.get("type", "password") if isinstance(credential, dict) else "password"
@@ -221,8 +239,39 @@ class ResUsers(models.Model):
                 "mfa": "skip",
             }
 
+        strict_config = self._entra_get_config()
+        if strict_config.strict_sso:
+            # Strict mode ignores the password allowlist and the web break-glass flag.
+            # Recovery is done on the server by disabling strict mode.
+            interactive = env.get("interactive", True) if isinstance(env, dict) else True
+            api_key_uid = None
+            if cred_type == "password" and not interactive:
+                secret = credential.get("password") if isinstance(credential, dict) else None
+                if isinstance(secret, str) and secret:
+                    api_key_uid = self.env["res.users.apikeys"].sudo()._check_credentials(
+                        scope="rpc", key=secret
+                    )
+            user = self.env.user.sudo()
+            if strict_credential_allowed(
+                credential_type=cred_type,
+                interactive=interactive,
+                api_key_uid=api_key_uid,
+                user_uid=self.env.uid,
+                user_active=bool(user.active),
+                user_share=bool(user.share),
+            ):
+                return super()._check_credentials(credential, env)
+            _logger.warning(
+                "Entra strict SSO blocked local authentication for uid=%s type=%s.",
+                self.env.uid,
+                cred_type,
+            )
+            raise AccessDenied(
+                _("Local password login is disabled. Please sign in with Microsoft.")
+            )
+
         if cred_type == "password":
-            config = self._entra_get_config()
+            config = strict_config
             if config.sso_only:
                 allowlist_result = self._entra_check_allowlisted_password_login(credential, env)
                 if allowlist_result is not None:
