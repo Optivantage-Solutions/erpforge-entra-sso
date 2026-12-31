@@ -7,6 +7,8 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import pytest
+
 ADDON_ROOT = Path(__file__).resolve().parents[1]
 if str(ADDON_ROOT) not in sys.path:
     sys.path.insert(0, str(ADDON_ROOT))
@@ -207,3 +209,62 @@ def test_break_glass_disable_restores_prior_strict_state():
     src = (ADDON_ROOT / "models" / "res_users.py").read_text(encoding="utf-8")
     assert "STRICT_BEFORE_BREAK_GLASS_PARAM" in src
     assert '"Strict mode restored."' in src
+
+
+@pytest.mark.parametrize(
+    "name,article",
+    [
+        ("Alpha Company", "an"),
+        ("Example Company", "an"),
+        ("Iris Company", "an"),
+        ("Omega Company", "an"),
+        ("Union Example", "an"),
+        ("example company", "an"),
+        ("Bravo Company", "a"),
+        ("North Company", "a"),
+    ],
+)
+def test_article_before_display_name(name, article):
+    assert resolve_branding(display_name=name)["article"] == article
+    assert resolve_branding(company_name=name)["article"] == article
+
+
+def test_templates_use_dynamic_article_before_display_name():
+    import re
+
+    found = 0
+    for path in (ADDON_ROOT / "views").glob("*.xml"):
+        root = ET.parse(path).getroot()
+        for node in root.iter("t"):
+            if node.get("t-out") not in ("branding['display_name']", "branding['welcome']"):
+                continue
+            # Find the text immediately before this display name.
+            for parent in root.iter():
+                children = list(parent)
+                if node in children:
+                    index = children.index(node)
+                    if index == 0:
+                        before = parent.text or ""
+                        previous = None
+                    else:
+                        previous = children[index - 1]
+                        before = previous.tail or ""
+                    assert not re.search(r"\b(?:a|an)\s*$", before, re.IGNORECASE), path.name
+                    if previous is not None and previous.get("t-out") == "branding['article']":
+                        found += 1
+    assert found == 1
+    errors = ET.parse(TEMPLATES).getroot().find("template[@id='branded_signin_error']")
+    assert errors is not None
+    rendered = {}
+    for name in ("Example Company", "North Company"):
+        values = resolve_branding(display_name=name)
+        tree = ET.parse(TEMPLATES).getroot()
+        for node in tree.iter("t"):
+            if node.get("t-out") == "branding['article']":
+                node.text = values["article"]
+            elif node.get("t-out") == "branding['display_name']":
+                node.text = values["display_name"]
+        error = tree.find("template[@id='branded_signin_error']")
+        rendered[name] = " ".join("".join(error.itertext()).split())
+    assert "If you're an Example Company employee" in rendered["Example Company"]
+    assert "If you're a North Company employee" in rendered["North Company"]

@@ -50,7 +50,7 @@
             <h1 class="o_entra_brand_title">We couldn't sign you in.</h1>
             <div class="o_entra_brand_error" role="alert">
                 <p style="margin: 0;">
-                    If you're a <t t-out="branding['display_name']"/> employee having trouble, please contact
+                    If you're <t t-out="branding['article']"/> <t t-out="branding['display_name']"/> employee having trouble, please contact
                     Optivantage Solutions at <t t-out="branding['support_contact']"/>.
                     <t t-if="branding['homepage']">
                         If you're not an employee, you can visit

@@ -89,6 +89,12 @@ def safe_homepage_url(value: str | None) -> str:
     return text
 
 
+def indefinite_article(display_name: str) -> str:
+    """Return the article used before a display name."""
+    first = (display_name or "").strip()[:1].lower()
+    return "an" if first and first in "aeiou" else "a"
+
+
 def welcome_text(display_name: str) -> str:
     """Fixed template wording: 'Welcome to {display name}'."""
     return f"Welcome to {display_name}"
@@ -122,6 +128,7 @@ def resolve_branding(
         "homepage": homepage,
         "support_contact": _clean(support_contact) or DEFAULT_SUPPORT_CONTACT,
         "logo_alt": f"{name} logo",
+        "article": indefinite_article(name),
     }
 
 
