@@ -25,6 +25,7 @@ from ..lib.config import (
     parse_login_allowlist,
     strict_credential_allowed,
 )
+from ..lib.log_safety import safe_login_type, short_hash
 from ..lib.oidc import (
     EntraOIDCError,
     EntraUserCandidate,
@@ -156,10 +157,9 @@ class ResUsers(models.Model):
         if result.should_pin_oid:
             updates["entra_oid"] = result.entra_oid
             _logger.info(
-                "Entra SSO: pinned entra_oid=%s to Odoo user uid=%s login=%s on first login.",
-                result.entra_oid,
+                "Entra SSO: pinned identity=%s to Odoo user uid=%s on first login.",
+                short_hash(result.entra_oid),
                 user.id,
-                user.login,
             )
         if sub and user.entra_sub != sub:
             updates["entra_sub"] = sub
@@ -188,9 +188,8 @@ class ResUsers(models.Model):
         for user in users:
             user.write({"entra_session_nonce": secrets.token_urlsafe(32)})
             _logger.info(
-                "Entra SSO back-channel logout: invalidated sessions for uid=%s login=%s.",
+                "Entra SSO back-channel logout: invalidated sessions for uid=%s.",
                 user.id,
-                user.login,
             )
         return len(users)
 
@@ -204,7 +203,8 @@ class ResUsers(models.Model):
             and self.sudo()._entra_get_config().strict_sso
         ):
             _logger.warning(
-                "Entra strict SSO blocked local login type=%s.", credential.get("type")
+                "Entra strict SSO blocked local login type=%s.",
+                safe_login_type(credential.get("type")),
             )
             raise AccessDenied(
                 _("Local password login is disabled. Please sign in with Microsoft.")
@@ -266,7 +266,7 @@ class ResUsers(models.Model):
             _logger.warning(
                 "Entra strict SSO blocked local authentication for uid=%s type=%s.",
                 self.env.uid,
-                cred_type,
+                safe_login_type(cred_type),
             )
             raise AccessDenied(
                 _("Local password login is disabled. Please sign in with Microsoft.")
@@ -401,11 +401,18 @@ class ResUsers(models.Model):
         params = self.env["ir.config_parameter"].sudo()
         truthy = ("1", "true", "yes", "on")
         already_enabled = (params.get_str(BREAK_GLASS_PARAM, "false") or "").strip().lower() in truthy
-        if not already_enabled:
-            strict_before = (
-                params.get_str(SSO_ONLY_STRICT_PARAM, "false") or ""
-            ).strip().lower() in truthy
-            params.set_str(STRICT_BEFORE_BREAK_GLASS_PARAM, "true" if strict_before else "false")
+        if already_enabled:
+            status = self._entra_break_glass_status()
+            status["no_change"] = True
+            status["message"] = (
+                "Break-glass is already enabled. No changes were made; "
+                "the previously recorded strict mode state was kept."
+            )
+            return status
+        strict_before = (
+            params.get_str(SSO_ONLY_STRICT_PARAM, "false") or ""
+        ).strip().lower() in truthy
+        params.set_str(STRICT_BEFORE_BREAK_GLASS_PARAM, "true" if strict_before else "false")
         params.set_str(SSO_ONLY_STRICT_PARAM, "false")
         params.set_str(BREAK_GLASS_PARAM, "true")
         _logger.warning("Entra SSO BREAK-GLASS ENABLED via CLI: %s", reason)
@@ -417,7 +424,16 @@ class ResUsers(models.Model):
         params = self.env["ir.config_parameter"].sudo()
         params.set_str(BREAK_GLASS_PARAM, "false")
         prior = (params.get_str(STRICT_BEFORE_BREAK_GLASS_PARAM, "") or "").strip().lower()
-        if prior == "":
+        strict_now = (
+            params.get_str(SSO_ONLY_STRICT_PARAM, "false") or ""
+        ).strip().lower() in ("1", "true", "yes", "on")
+        if strict_now:
+            params.set_str(STRICT_BEFORE_BREAK_GLASS_PARAM, "")
+            note = (
+                "Break-glass disabled. Strict mode is already on "
+                "and was left on."
+            )
+        elif prior == "":
             note = (
                 "Strict mode was not recorded before break-glass was enabled. "
                 "Check erpforge_entra_sso.sso_only_strict and set it back to true if needed."

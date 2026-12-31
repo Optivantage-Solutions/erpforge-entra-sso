@@ -21,6 +21,7 @@ from lib.config import (
     load_entra_config,
     strict_credential_allowed,
 )
+from lib.log_safety import safe_login_type
 
 
 def _config(**overrides):
@@ -149,6 +150,7 @@ def test_strict_refuses_every_login_post(login):
             "ensure_db": lambda: None,
             "login_in_allowlist": lambda value, allow: value in allow,
             "_logger": logging.getLogger(__name__),
+            "safe_login_type": safe_login_type,
             "_login_error_redirect": lambda code: ("redirect", code),
         },
     )
@@ -189,6 +191,7 @@ def test_session_authenticate(strict, expected):
             "AccessDenied": AccessDenied,
             "_": lambda text: text,
             "_logger": logging.getLogger(__name__),
+            "safe_login_type": safe_login_type,
         },
     )
     if expected == "denied":
@@ -270,6 +273,7 @@ def test_model_strict_authentication(uid, cred, env_info, expected):
             "AccessDenied": AccessDenied,
             "_": lambda text: text,
             "_logger": logging.getLogger(__name__),
+            "safe_login_type": safe_login_type,
             "Any": object,
         },
     )
@@ -291,6 +295,7 @@ def test_passkey_login_entry_is_blocked():
             "AccessDenied": AccessDenied,
             "_": lambda text: text,
             "_logger": logging.getLogger(__name__),
+            "safe_login_type": safe_login_type,
         },
     )
     model.sudo = lambda: model

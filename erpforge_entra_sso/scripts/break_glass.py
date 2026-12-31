@@ -4,6 +4,8 @@
 
 enable records whether strict mode was on, then turns off erpforge_entra_sso.sso_only_strict.
 disable turns off break-glass and restores strict mode if it was on before enable.
+Running enable again while break-glass is on changes nothing. If strict mode was
+switched on manually during break-glass, disable leaves it on.
 
 Run inside the Odoo container via AWS SSM / docker exec:
   docker compose exec -T erp python3 \
@@ -62,7 +64,8 @@ def main(argv: list[str] | None = None) -> int:
         users = env["res.users"]
         if args.action == "enable":
             result = users._entra_enable_break_glass(reason=args.reason)
-            cr.commit()
+            if not result.get("no_change"):
+                cr.commit()
         elif args.action == "disable":
             result = users._entra_disable_break_glass()
             cr.commit()

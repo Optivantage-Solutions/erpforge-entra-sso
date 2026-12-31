@@ -138,6 +138,8 @@ python3 <addons-path>/erpforge_entra_sso/scripts/break_glass.py disable \
   --db <database> --config /etc/odoo/odoo.conf
 ```
 
+Enable records whether strict mode was on. Running enable again while break-glass is already on changes nothing. Disable restores strict mode if it was on before, and leaves it on if it was switched on manually during the session.
+
 `--config` defaults to `$ODOO_RC`, or `/etc/erp/odoo.conf` if that is unset. If Odoo's Python sources are not on the Python path, set `ODOO_SRC_DIR` to the folder that contains the `odoo` package.
 
 ErpForge example (inside the container, addons at `/mnt/extra-addons`):

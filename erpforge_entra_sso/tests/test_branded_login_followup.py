@@ -19,6 +19,7 @@ if str(ADDON_ROOT) not in sys.path:
 
 from lib.branding import resolve_branding, safe_homepage_url
 from lib.config import load_entra_config, login_in_allowlist
+from lib.log_safety import redact_query_strings
 from lib.oidc import sanitize_redirect_path
 
 
@@ -67,6 +68,7 @@ def controller(request):
         "login_in_allowlist": login_in_allowlist,
         "sanitize_redirect_path": sanitize_redirect_path,
         "_logger": logging.getLogger(__name__),
+        "redact_query_strings": redact_query_strings,
         "_": lambda text: text,
         "_ERROR_MESSAGES": {},
     }
