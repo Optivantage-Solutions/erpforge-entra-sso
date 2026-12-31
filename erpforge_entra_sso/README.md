@@ -116,6 +116,6 @@ Administrators set the branding in **Settings**, in the **Sign-in Page** section
 
 The Welcome headline is plain text, up to 120 characters. It changes only the heading and the browser title of the sign-in page; the footer, links and error page still use the display name.
 
-After sign-in, Odoo shows a slim, dismissible banner below the top navigation: "Welcome to your {display name} workspace". It uses the same display name (or the company name) and the brand color when one is set. This banner works with Odoo Community. The administrator setting **Show home-page welcome** is on by default.
+On the first screen after sign-in, and in the Home Menu app switcher, Odoo shows a slim, dismissible banner: "Welcome to your {display name} workspace". It is hidden on other screens. Dismissing it hides it for the rest of that user's browser session; a new sign-in shows it again. It uses the main company's display name (or the company name), which is the same company shown on the sign-in page, and the brand color when one is set. This banner works with Odoo Community. The administrator setting **Show home-page welcome** is on by default. Set it while the main company is selected; changes apply after the user reloads the web client. Upgrading to a release that adds this banner requires upgrading the module (`-u erpforge_entra_sso`).
 
 The legal company name is not changed. Set the display name to the friendly public name.

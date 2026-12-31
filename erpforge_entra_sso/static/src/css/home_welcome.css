@@ -54,6 +54,19 @@
     outline-offset: 1px;
 }
 
+.o_erpforge_home_welcome_menu {
+    box-sizing: border-box;
+    width: 360px;
+    max-width: 100%;
+    margin: 4px 4px 8px;
+    border-radius: 4px;
+}
+
+.o_app_menu_sidebar .o_erpforge_home_welcome_menu {
+    width: auto;
+    margin: 8px;
+}
+
 @media (max-width: 480px) {
     .o_erpforge_home_welcome {
         gap: 8px;

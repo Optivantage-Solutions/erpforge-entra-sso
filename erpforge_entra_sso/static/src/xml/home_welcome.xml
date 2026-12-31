@@ -2,7 +2,7 @@
 <templates xml:space="preserve">
     <t t-name="erpforge_entra_sso.HomeWelcome" t-inherit="web.WebClient" t-inherit-mode="extension">
         <xpath expr="//ActionContainer" position="before">
-            <div t-if="!this.state.fullscreen and this.entraHomeWelcome and !this.entraHomeWelcomeState.dismissed"
+            <div t-if="!this.state.fullscreen and this.entraFirstScreenWelcomeVisible"
                  class="o_erpforge_home_welcome"
                  t-att-class="{'o_erpforge_home_welcome_branded': !!this.entraHomeWelcomeStyle}"
                  t-att-style="this.entraHomeWelcomeStyle"
@@ -10,7 +10,44 @@
                 <span class="o_erpforge_home_welcome_text" dir="auto" t-out="this.entraHomeWelcome.text"/>
                 <button type="button" class="o_erpforge_home_welcome_close"
                         aria-label="Dismiss welcome message" title="Dismiss"
-                        t-on-click="this.dismissEntraHomeWelcome">
+                        t-on-click.stop="this.dismissEntraHomeWelcome">
+                    <span aria-hidden="true">×</span>
+                </button>
+            </div>
+        </xpath>
+    </t>
+
+    <t t-name="erpforge_entra_sso.AppsMenuWelcome" t-inherit="web.NavBar.AppsMenu" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('o_navbar_apps_menu')]/Dropdown" position="attributes">
+            <attribute name="onStateChanged">(open) => this.entraSetHomeMenuOpen(open)</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('o_navbar_apps_menu')]//DropdownItem" position="before">
+            <div t-if="this.entraHomeMenuWelcomeVisible"
+                 class="o_erpforge_home_welcome o_erpforge_home_welcome_menu"
+                 t-att-class="{'o_erpforge_home_welcome_branded': !!this.entraHomeWelcomeStyle}"
+                 t-att-style="this.entraHomeWelcomeStyle"
+                 role="region" aria-label="Welcome">
+                <span class="o_erpforge_home_welcome_text" dir="auto" t-out="this.entraHomeWelcome.text"/>
+                <button type="button" class="o_erpforge_home_welcome_close"
+                        aria-label="Dismiss welcome message" title="Dismiss"
+                        t-on-click.stop="this.dismissEntraHomeWelcome">
+                    <span aria-hidden="true">×</span>
+                </button>
+            </div>
+        </xpath>
+    </t>
+
+    <t t-name="erpforge_entra_sso.SidebarWelcome" t-inherit="web.NavBar.AppsMenu.Sidebar" t-inherit-mode="extension">
+        <xpath expr="//nav[hasclass('o_burger_menu_content')]/*[1]" position="before">
+            <div t-if="this.entraHomeMenuWelcomeVisible"
+                 class="o_erpforge_home_welcome o_erpforge_home_welcome_menu"
+                 t-att-class="{'o_erpforge_home_welcome_branded': !!this.entraHomeWelcomeStyle}"
+                 t-att-style="this.entraHomeWelcomeStyle"
+                 role="region" aria-label="Welcome">
+                <span class="o_erpforge_home_welcome_text" dir="auto" t-out="this.entraHomeWelcome.text"/>
+                <button type="button" class="o_erpforge_home_welcome_close"
+                        aria-label="Dismiss welcome message" title="Dismiss"
+                        t-on-click.stop="this.dismissEntraHomeWelcome">
                     <span aria-hidden="true">×</span>
                 </button>
             </div>

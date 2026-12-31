@@ -5,6 +5,10 @@ from __future__ import annotations
 
 import ast
 import importlib
+import json
+import os
+import shutil
+import subprocess
 import sys
 import types
 import xml.etree.ElementTree as ET
@@ -21,6 +25,15 @@ import lib.branding
 
 class AccessError(Exception):
     pass
+
+
+class FakeSession(dict):
+    def __init__(self, uid=None):
+        super().__init__(uid=uid)
+
+    @property
+    def uid(self):
+        return self.get("uid")
 
 
 @pytest.fixture
@@ -56,7 +69,7 @@ def loaded(monkeypatch):
     exceptions = types.ModuleType("odoo.exceptions")
     exceptions.ValidationError = ValueError
     http = types.ModuleType("odoo.http")
-    http.request = types.SimpleNamespace(session=types.SimpleNamespace(uid=2))
+    http.request = types.SimpleNamespace(session=FakeSession(uid=2))
 
     package = types.ModuleType("_home_test_addon")
     package.__path__ = [str(ADDON_ROOT)]
@@ -125,7 +138,7 @@ def session(loaded, company, *, uid=2, internal=True):
             assert name == "base.main_company"
             return company
 
-    loaded.ir_http.request.session = types.SimpleNamespace(uid=uid)
+    loaded.ir_http.request.session = FakeSession(uid=uid)
     http = loaded.ir_http.IrHttp()
     http.env = Env()
     return http.session_info()
@@ -136,7 +149,11 @@ def test_home_welcome_is_on_by_default(loaded):
     assert definition.string == "Show home-page welcome"
     assert definition.default is True
     company, _ = make_company(loaded)
-    assert session(loaded, company)["erpforge_home_welcome"] == {
+    welcome = session(loaded, company)["erpforge_home_welcome"]
+    assert welcome.pop("login_id") == loaded.ir_http.request.session[
+        loaded.ir_http.LOGIN_MARKER
+    ]
+    assert welcome == {
         "company_id": 1,
         "text": "Welcome to your Example Company workspace",
         "color": "#1e3a8a",
@@ -178,7 +195,7 @@ def test_home_welcome_falls_back_to_company_name(loaded, display_name):
     assert company._entra_home_welcome()["text"] == (
         "Welcome to your Example Legal Name workspace"
     )
-    assert lib.branding.home_welcome("", "") == "Welcome to your your workspace workspace"
+    assert lib.branding.home_welcome("", "") == "Welcome to your workspace"
 
 
 def test_home_welcome_is_independent_of_signin_headline():
@@ -242,13 +259,149 @@ def test_home_welcome_name_is_escaped_and_banner_is_in_page_flow(loaded):
     assert xpath.get("expr") == "//ActionContainer"
     assert xpath.get("position") == "before"
     outputs = [node for node in root.iter() if "t-out" in node.attrib or "t-raw" in node.attrib]
-    assert len(outputs) == 1
-    assert outputs[0].get("t-out") == "this.entraHomeWelcome.text"
+    assert len(outputs) == 3
+    assert all(node.get("t-out") == "this.entraHomeWelcome.text" for node in outputs)
     assert not any("t-raw" in node.attrib for node in root.iter())
-    assert root.find(".//button").get("t-on-click") == "this.dismissEntraHomeWelcome"
+    assert root.find(".//button").get("t-on-click.stop") == "this.dismissEntraHomeWelcome"
 
     css = (ADDON_ROOT / "static/src/css/home_welcome.css").read_text()
     assert "position: fixed" not in css
     assert "position: absolute" not in css
     assert "flex: 0 0 auto" in css
     assert "@media (max-width: 480px)" in css
+
+
+def run_browser(steps, **options):
+    node = shutil.which("node")
+    if not node:
+        if os.environ.get("CI"):
+            pytest.fail("Node.js is required to execute the web client tests")
+        pytest.skip("Node.js is required to execute the web client tests")
+    result = subprocess.run(
+        [
+            node,
+            str(ADDON_ROOT / "tests/home_welcome_runner.mjs"),
+            str(ADDON_ROOT / "static/src/js/home_welcome.js"),
+        ],
+        input=json.dumps({"steps": steps, **options}),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    return json.loads(result.stdout)
+
+
+SHOWN = {"page": True, "menu": False}
+HIDDEN = {"page": False, "menu": False}
+MENU = {"page": False, "menu": True}
+START = ["load", "login-1"]
+
+
+@pytest.mark.parametrize("first", ["list", "form"])
+def test_home_welcome_shown_on_first_screen_after_signin(first):
+    result = run_browser([START, [first], ["repeat"], ["load", "login-1"], [first]])
+    assert result["results"][1:] == [SHOWN, SHOWN, HIDDEN, SHOWN]
+
+
+def test_home_welcome_shown_on_home_menu():
+    result = run_browser([
+        START, ["list"], ["form"],
+        ["open"], ["close"],
+        ["mobile-open"], ["mobile-close"],
+        ["home"],
+    ])
+    assert result["results"][3:] == [MENU, HIDDEN, MENU, HIDDEN, SHOWN]
+
+
+@pytest.mark.parametrize("later", ["list", "form"])
+def test_home_welcome_hidden_on_later_screens(later):
+    result = run_browser([
+        START, ["list", 1], [later, 3],
+        ["load", "login-1"], ["list", 1],
+    ])
+    assert result["results"][2:] == [HIDDEN, HIDDEN, HIDDEN]
+
+
+@pytest.mark.parametrize("dismiss", ["dismiss", "dismiss-menu"])
+def test_home_welcome_dismissal_remembered_for_session(dismiss):
+    steps = [START, ["list"]]
+    if dismiss == "dismiss-menu":
+        steps.append(["open"])
+    steps += [
+        [dismiss], ["close"], ["form"], ["open"], ["close"],
+        ["load", "login-1"], ["list"], ["open"],
+    ]
+    result = run_browser(steps)
+    assert all(item == HIDDEN for item in result["results"][-6:])
+    keys = list(result["storage"])
+    assert len(keys) == 1
+    assert keys[0].endswith(".example_db.2")
+    assert json.loads(result["storage"][keys[0]])["dismissed"] is True
+
+    # Other users and databases have independent session state.
+    other_user = run_browser(
+        [["load", "login-1", 3], ["list"]], storage=result["storage"]
+    )
+    other_db = run_browser(
+        [["load", "login-1", 2, "other_db"], ["list"]], storage=result["storage"]
+    )
+    assert other_user["results"][-1] == SHOWN
+    assert other_db["results"][-1] == SHOWN
+
+    no_storage = run_browser(
+        [START, ["list"], ["dismiss"], ["form"], ["open"]], noStorage=True
+    )
+    assert no_storage["results"][1:] == [SHOWN, HIDDEN, HIDDEN, HIDDEN]
+
+
+def test_home_welcome_resets_on_new_signin(loaded):
+    result = run_browser([
+        START, ["list"], ["dismiss"], ["form"],
+        ["load", "login-2"], ["list"],
+    ])
+    assert result["results"][2] == HIDDEN
+    assert result["results"][-1] == SHOWN
+
+    company, _ = make_company(loaded)
+    first = session(loaded, company)["erpforge_home_welcome"]["login_id"]
+    http = loaded.ir_http.IrHttp()
+    http.env = types.SimpleNamespace(
+        uid=2,
+        user=types.SimpleNamespace(_is_internal=lambda: True),
+        ref=lambda *args, **kwargs: company,
+    )
+    assert http.session_info()["erpforge_home_welcome"]["login_id"] == first
+
+    second = session(loaded, company)["erpforge_home_welcome"]["login_id"]
+    assert second != first
+
+
+def test_new_login_hook_replaces_welcome_session_marker(loaded):
+    tree = ast.parse((ADDON_ROOT / "models/res_users.py").read_text())
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "ResUsers")
+    method = next(
+        n for n in cls.body
+        if isinstance(n, ast.FunctionDef) and n.name == "_after_session_login"
+    )
+
+    class Parent:
+        def _after_session_login(self):
+            return None
+
+    namespace = {
+        "Parent": Parent,
+        "request": loaded.ir_http.request,
+        "LOGIN_MARKER": loaded.ir_http.LOGIN_MARKER,
+        "secrets": loaded.ir_http.secrets,
+    }
+    new_class = ast.ClassDef(
+        name="Users", bases=[ast.Name(id="Parent", ctx=ast.Load())],
+        keywords=[], body=[method], decorator_list=[],
+    )
+    module = ast.fix_missing_locations(ast.Module(body=[new_class], type_ignores=[]))
+    exec(compile(module, "models/res_users.py", "exec"), namespace)  # noqa: S102
+    company, _ = make_company(loaded)
+    old = session(loaded, company)["erpforge_home_welcome"]["login_id"]
+    namespace["Users"]()._after_session_login()
+    current = loaded.ir_http.request.session[loaded.ir_http.LOGIN_MARKER]
+    assert current and current != old

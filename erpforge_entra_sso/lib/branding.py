@@ -120,7 +120,9 @@ def _clean(value) -> str:
 
 def home_welcome(display_name=None, company_name=None) -> str:
     """Fixed greeting shown inside Odoo after sign-in."""
-    name = _clean(display_name) or _clean(company_name) or DEFAULT_DISPLAY_NAME
+    name = _clean(display_name) or _clean(company_name)
+    if not name:
+        return "Welcome to your workspace"
     return f"Welcome to your {name} workspace"
 
 

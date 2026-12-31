@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Pass the welcome banner to the signed-in web client."""
 
+import secrets
+
 from odoo import models
 from odoo.http import request
+
+LOGIN_MARKER = "erpforge_home_welcome_login"
 
 
 class IrHttp(models.AbstractModel):
@@ -18,5 +22,10 @@ class IrHttp(models.AbstractModel):
             if company:
                 welcome = company.sudo()._entra_home_welcome()
                 if welcome:
-                    info["erpforge_home_welcome"] = welcome
+                    # A non-secret marker distinguishes one sign-in from the next.
+                    marker = request.session.get(LOGIN_MARKER)
+                    if not marker:
+                        marker = secrets.token_urlsafe(16)
+                        request.session[LOGIN_MARKER] = marker
+                    info["erpforge_home_welcome"] = {**welcome, "login_id": marker}
         return info
