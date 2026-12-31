@@ -149,12 +149,13 @@ def test_templates_are_accessible_and_self_contained():
     assert "fonts.googleapis" not in xml
 
 
-def test_settings_are_admin_only_and_have_no_text_override():
+def test_settings_are_admin_only():
     xml = _text(ADDON_ROOT / "views" / "res_config_settings_views.xml")
     assert 'groups="base.group_system"' in xml
     model = (ADDON_ROOT / "models" / "res_company.py").read_text(encoding="utf-8")
     for field in (
         "entra_login_display_name",
+        "entra_login_welcome_headline",
         "entra_login_logo",
         "entra_login_description",
         "entra_login_homepage_url",
@@ -162,8 +163,7 @@ def test_settings_are_admin_only_and_have_no_text_override():
         "entra_login_brand_color",
     ):
         assert field in model
-    assert model.count('groups="base.group_system"') == 6
-    assert "entra_login_welcome" not in model
+    assert model.count('groups="base.group_system"') == 8
 
 
 def test_repo_uses_neutral_example_data():

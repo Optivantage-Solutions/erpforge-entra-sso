@@ -95,8 +95,14 @@ def indefinite_article(display_name: str) -> str:
     return "an" if first and first in "aeiou" else "a"
 
 
-def welcome_text(display_name: str) -> str:
-    """Fixed template wording: 'Welcome to {display name}'."""
+WELCOME_HEADLINE_MAX_LENGTH = 120
+
+
+def welcome_text(display_name: str, headline=None) -> str:
+    """Use the optional plain-text headline, or 'Welcome to {display name}'."""
+    custom = " ".join(str(headline).split()) if headline else ""
+    if custom:
+        return str(custom[:WELCOME_HEADLINE_MAX_LENGTH])
     return f"Welcome to {display_name}"
 
 
@@ -112,6 +118,7 @@ def resolve_branding(
     homepage_url=None,
     company_website=None,
     support_contact=None,
+    welcome_headline=None,
 ) -> dict:
     """Apply the fixed fallbacks for the branded sign-in page.
 
@@ -123,7 +130,7 @@ def resolve_branding(
     homepage = safe_homepage_url(homepage_url) or safe_homepage_url(company_website)
     return {
         "display_name": name,
-        "welcome": welcome_text(name),
+        "welcome": welcome_text(name, welcome_headline),
         "description": _clean(description),
         "homepage": homepage,
         "support_contact": _clean(support_contact) or DEFAULT_SUPPORT_CONTACT,

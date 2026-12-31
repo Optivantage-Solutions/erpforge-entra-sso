@@ -92,9 +92,9 @@ ruff check addons/erpforge_entra_sso
 
 ## Branded sign-in page
 
-While SSO-only is on (and break-glass is not showing the local form), `/web/login` shows a branded page. The wording is fixed in the module:
+While SSO-only is on (and break-glass is not showing the local form), `/web/login` shows a branded page. The default wording is fixed in the module:
 
-- "Welcome to {display name}"
+- "Welcome to {display name}", unless an administrator sets the optional Welcome headline
 - One **Employee Sign In** button, which starts the Microsoft sign-in
 - "Not an employee? Visit {display name}'s website", hidden when no homepage is available
 - A footer: "This is an internal system for {display name} employees, hosted and managed by Optivantage Solutions", linking to https://www.optivantagesolutions.com
@@ -106,10 +106,13 @@ Administrators set the branding in **Settings**, in the **Sign-in Page** section
 | Field | Fallback when empty |
 |---|---|
 | Display name | Company name |
+| Welcome headline (optional) | Welcome to {display name} |
 | Logo | Company logo, then a neutral placeholder |
 | Short description | Hidden |
 | Homepage URL | Company website; the website line is hidden if both are empty |
 | Support contact | Optivantage Solutions support contact |
 | Brand color (optional hex) | Default dark color; unreadable colors also fall back |
+
+The Welcome headline is plain text, up to 120 characters. It changes only the heading and the browser title of the sign-in page; the footer, links and error page still use the display name.
 
 The legal company name is not changed. Set the display name to the friendly public name.

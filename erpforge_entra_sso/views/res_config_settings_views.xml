@@ -13,6 +13,11 @@
                                  help="Friendly public name shown on the sign-in page. Leave empty to use the company name.">
                             <field name="entra_login_display_name" placeholder="Example Company"/>
                         </setting>
+                        <setting id="entra_login_welcome_headline" string="Welcome headline"
+                                 groups="base.group_system"
+                                 help="Optional plain text, up to 120 characters. Leave empty to show 'Welcome to' followed by the display name.">
+                            <field name="entra_login_welcome_headline"/>
+                        </setting>
                         <setting id="entra_login_logo" string="Logo"
                                  help="Leave empty to use the company logo.">
                             <field name="entra_login_logo" widget="image" class="oe_avatar"/>

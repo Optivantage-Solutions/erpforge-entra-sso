@@ -10,6 +10,7 @@ from odoo.exceptions import ValidationError
 
 from ..lib.branding import (
     DEFAULT_SUPPORT_CONTACT,
+    WELCOME_HEADLINE_MAX_LENGTH,
     button_colors,
     normalize_hex_color,
     resolve_branding,
@@ -26,6 +27,15 @@ class ResCompany(models.Model):
         help=(
             "Friendly public name used everywhere on the sign-in page, footer and "
             "error page. Leave empty to use the company name."
+        ),
+    )
+    entra_login_welcome_headline = fields.Char(
+        string="Welcome headline",
+        size=WELCOME_HEADLINE_MAX_LENGTH,
+        groups="base.group_system",
+        help=(
+            "Optional plain-text headline, up to 120 characters. "
+            "Leave empty to show 'Welcome to' followed by the display name."
         ),
     )
     entra_login_logo = fields.Image(
@@ -63,6 +73,15 @@ class ResCompany(models.Model):
         help="Optional hex color such as #1f3a5f, used for the sign-in button and accents.",
     )
 
+    @api.constrains("entra_login_welcome_headline")
+    def _check_entra_login_welcome_headline(self):
+        for company in self:
+            value = str(company.entra_login_welcome_headline or "")
+            if len(value) > WELCOME_HEADLINE_MAX_LENGTH:
+                raise ValidationError(_("Welcome headline must be 120 characters or fewer."))
+            if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+                raise ValidationError(_("Welcome headline must be a single line of plain text."))
+
     @api.constrains("entra_login_brand_color")
     def _check_entra_login_brand_color(self):
         for company in self:
@@ -87,6 +106,7 @@ class ResCompany(models.Model):
         company = self.sudo()
         values = resolve_branding(
             display_name=company.entra_login_display_name,
+            welcome_headline=company.entra_login_welcome_headline,
             company_name=company.name,
             description=company.entra_login_description,
             homepage_url=company.entra_login_homepage_url,
@@ -133,6 +153,11 @@ class ResConfigSettings(models.TransientModel):
 
     entra_login_display_name = fields.Char(
         related="company_id.entra_login_display_name", readonly=False
+    )
+    entra_login_welcome_headline = fields.Char(
+        related="company_id.entra_login_welcome_headline",
+        readonly=False,
+        groups="base.group_system",
     )
     entra_login_logo = fields.Image(related="company_id.entra_login_logo", readonly=False)
     entra_login_description = fields.Text(
