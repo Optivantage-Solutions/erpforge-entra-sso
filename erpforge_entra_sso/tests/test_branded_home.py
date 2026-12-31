@@ -78,6 +78,7 @@ class User:
         self.id = id
         self.action_id = action
         self.internal = internal
+        self.name = "Example Person"
 
     def _is_internal(self):
         return self.internal
@@ -141,11 +142,38 @@ class Company:
     entra_login_display_name = "Example Company"
     entra_login_brand_color = "#1E3A8A"
 
+    entra_home_greeting = ""
+    entra_home_subtitle = ""
+    entra_home_hosting_provider = ""
+    entra_home_hosting_url = ""
+    entra_home_hosting_text = ""
+
     def __init__(self):
         self.entra_branded_home = True
 
     def sudo(self):
         return self
+
+    def __getitem__(self, key):
+        return getattr(self, key)
+
+    def write(self, vals):
+        for key, value in vals.items():
+            setattr(self, key, value)
+
+
+class ConfigParams:
+    def __init__(self):
+        self.values = {}
+
+    def sudo(self):
+        return self
+
+    def get_str(self, key, default=""):
+        return self.values.get(key, default)
+
+    def set_str(self, key, value):
+        self.values[key] = value
 
 
 class Env:
@@ -241,11 +269,14 @@ def home(monkeypatch):
     model = Meta("Model", (Base,), {})
     odoo = types.ModuleType("odoo")
     odoo._ = lambda text: text
-    odoo.api = types.SimpleNamespace(model=passthrough, model_create_multi=passthrough)
-    odoo.fields = types.SimpleNamespace(Boolean=field)
+    odoo.api = types.SimpleNamespace(
+        model=passthrough, model_create_multi=passthrough, constrains=lambda *args: passthrough
+    )
+    odoo.fields = types.SimpleNamespace(Boolean=field, Char=field)
     odoo.models = types.SimpleNamespace(Model=model, TransientModel=object)
     exceptions = types.ModuleType("odoo.exceptions")
     exceptions.AccessError = AccessError
+    exceptions.ValidationError = type("ValidationError", (Exception,), {})
     http = types.ModuleType("odoo.http")
     http.request = None
     package = types.ModuleType("_branded_home_tests")
@@ -680,3 +711,79 @@ assert.equal(plugin.doAction(windowAction).action, windowAction);
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+@pytest.mark.parametrize(
+    ("user_name", "expected"),
+    [("Example Person", "Welcome, Example"), ("  Single  ", "Welcome, Single"), ("", "Welcome")],
+)
+def test_home_welcomes_user_by_first_name(home, user_name, expected):
+    home.env.user.name = user_name
+    data = home.users().entra_get_branded_home()
+    assert data["title"] == expected
+
+
+def test_home_footer_defaults_and_company_settings(home):
+    data = home.users().entra_get_branded_home()
+    assert data["footer"] == {
+        "before": "Hosted and managed by ",
+        "link": "Optivantage Solutions",
+        "after": "",
+        "url": "https://optivantagesolutions.com",
+    }
+    company = home.env.company
+    company.write(
+        {
+            "entra_home_greeting": "Hello {first_name}",
+            "entra_home_subtitle": "Choose an app in {name}.",
+            "entra_home_hosting_provider": "Example Hosting",
+            "entra_home_hosting_url": "https://example.com/support",
+        }
+    )
+    data = home.users().entra_get_branded_home()
+    assert data["title"] == "Hello Example"
+    assert data["subtitle"] == "Choose an app in Example Company."
+    assert data["footer"]["link"] == "Example Hosting"
+    assert data["footer"]["url"] == "https://example.com/support"
+    company.entra_home_hosting_url = "javascript:alert(1)"
+    assert (
+        home.users().entra_get_branded_home()["footer"]["url"]
+        == "https://optivantagesolutions.com"
+    )
+
+
+
+def test_earlier_home_custom_text_is_copied_once(home):
+    env = home.env
+    env.models["ir.config_parameter"] = params = ConfigParams()
+    params.values = {
+        "optivantage_home.welcome_title": "Hi {first_name}",
+        "optivantage_home.welcome_subtitle": module_default(home, "welcome_subtitle"),
+        "optivantage_home.managed_by_text": "Supported by Example Hosting",
+    }
+    env.__class__ = type("SudoEnv", (type(env),), {"__call__": lambda self, **kw: self})
+    env.refs[home.module.LEGACY_HOME_ACTION] = env.legacy
+    env.company.entra_home_greeting = "Existing {first_name}"
+
+    home.users()._entra_migrate_legacy_home_text()
+    assert env.company.entra_home_greeting == "Existing {first_name}"
+    assert env.company.entra_home_subtitle == ""
+    assert env.company.entra_home_hosting_text == "Supported by Example Hosting"
+
+    env.company.entra_home_hosting_text = ""
+    home.users()._entra_migrate_legacy_home_text()
+    assert env.company.entra_home_hosting_text == ""
+
+
+def module_default(home, key):
+    return home.module.LEGACY_TEXT[key][1]
+
+
+def test_standard_home_has_back_button_inside_apps():
+    root = ET.parse(ADDON_ROOT / "static/src/xml/branded_home.xml").getroot()
+    template = next(
+        node for node in root.iter("t") if node.get("t-name") == "erpforge_entra_sso.AppsMenuBackHome"
+    )
+    button = template.find(".//button")
+    assert button.get("t-if") == "this.entraShowBackHome"
+    assert button.get("aria-label") == "Back to Home"
+    assert "entraOpenBrandedHome" in button.get("t-on-click")

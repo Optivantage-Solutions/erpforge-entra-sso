@@ -168,3 +168,75 @@
         height: 54px;
     }
 }
+
+.o_erpforge_branded_home {
+    display: flex;
+    flex-direction: column;
+}
+.o_erpforge_branded_home_content {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+}
+.o_erpforge_branded_home_content > * {
+    flex-shrink: 0;
+}
+.o_erpforge_branded_home_header p.o_erpforge_branded_home_company {
+    margin: 0 0 4px;
+    color: #252831;
+    font-size: 18px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.o_erpforge_branded_home_footer {
+    margin-top: auto;
+    padding-top: 32px;
+    text-align: center;
+    color: #4b505c;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+.o_erpforge_branded_home_footer a {
+    color: inherit;
+    text-decoration: underline;
+}
+
+.o_main_navbar .o_navbar_apps_menu .o_erpforge_back_home {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    cursor: pointer;
+}
+.o_main_navbar .o_navbar_apps_menu .o_erpforge_back_home::after {
+    content: none;
+}
+/* Keep the original menu nodes so the earlier home module can coexist. */
+.o_main_navbar .o_navbar_apps_menu:has(> .o_erpforge_back_home) > :not(.o_erpforge_back_home) {
+    display: none !important;
+}
+.o_main_navbar .o_navbar_apps_menu .o_erpforge_back_home_grid {
+    display: inline-block;
+    line-height: 1;
+}
+.o_main_navbar .o_navbar_apps_menu .o_erpforge_back_home_arrow {
+    display: none;
+    font-size: 1.25em;
+    line-height: 1;
+}
+.o_main_navbar .o_navbar_apps_menu .o_erpforge_back_home:hover .o_erpforge_back_home_grid,
+.o_main_navbar .o_navbar_apps_menu .o_erpforge_back_home:focus-visible .o_erpforge_back_home_grid {
+    display: none;
+}
+.o_main_navbar .o_navbar_apps_menu .o_erpforge_back_home:hover .o_erpforge_back_home_arrow,
+.o_main_navbar .o_navbar_apps_menu .o_erpforge_back_home:focus-visible .o_erpforge_back_home_arrow {
+    display: inline-block;
+}
+@media (hover: none) {
+    .o_main_navbar .o_navbar_apps_menu .o_erpforge_back_home .o_erpforge_back_home_grid {
+        display: none;
+    }
+    .o_main_navbar .o_navbar_apps_menu .o_erpforge_back_home .o_erpforge_back_home_arrow {
+        display: inline-block;
+    }
+}

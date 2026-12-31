@@ -23,6 +23,33 @@
                                  help="Show a branded home screen with the apps each internal user can access.">
                             <field name="entra_branded_home" groups="base.group_system"/>
                         </setting>
+                        <setting id="entra_home_greeting" string="Home welcome"
+                                 groups="base.group_system"
+                                 help="Leave empty to show 'Welcome, {first_name}'.">
+                            <field name="entra_home_greeting" groups="base.group_system"
+                                   placeholder="Welcome, {first_name}"/>
+                        </setting>
+                        <setting id="entra_home_subtitle" string="Home description"
+                                 groups="base.group_system"
+                                 help="{name} is replaced by the display name.">
+                            <field name="entra_home_subtitle" groups="base.group_system"/>
+                        </setting>
+                        <setting id="entra_home_hosting_provider" string="Hosting provider"
+                                 groups="base.group_system"
+                                 help="Shown in the small footer of the branded home. Leave empty for the default.">
+                            <field name="entra_home_hosting_provider" groups="base.group_system"
+                                   placeholder="Optivantage Solutions"/>
+                        </setting>
+                        <setting id="entra_home_hosting_url" string="Hosting provider URL"
+                                 groups="base.group_system">
+                            <field name="entra_home_hosting_url" groups="base.group_system"
+                                   placeholder="https://optivantagesolutions.com"/>
+                        </setting>
+                        <setting id="entra_home_hosting_text" string="Custom home footer"
+                                 groups="base.group_system"
+                                 help="Leave empty to show 'Hosted and managed by' followed by the hosting provider.">
+                            <field name="entra_home_hosting_text" groups="base.group_system"/>
+                        </setting>
                         <setting id="entra_login_logo" string="Logo"
                                  help="Leave empty to use the company logo.">
                             <field name="entra_login_logo" widget="image" class="oe_avatar"/>

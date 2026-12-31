@@ -9,6 +9,22 @@
         </xpath>
     </t>
 
+    <t t-name="erpforge_entra_sso.AppsMenuBackHome" t-inherit="web.NavBar.AppsMenu" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('o_navbar_apps_menu')]" position="inside">
+            <button t-if="this.entraShowBackHome"
+                    type="button"
+                    class="o-dropdown dropdown-toggle o_erpforge_back_home"
+                    title="Back to Home"
+                    aria-label="Back to Home"
+                    data-hotkey="h"
+                    data-available-offline=""
+                    t-on-click="() => this.entraOpenBrandedHome()">
+                <i class="oi o_erpforge_back_home_grid" data-icon="apps" aria-hidden="true"/>
+                <i class="oi o_erpforge_back_home_arrow" data-icon="chevron_backward" aria-hidden="true"/>
+            </button>
+        </xpath>
+    </t>
+
     <t t-name="erpforge_entra_sso.SidebarHomeLink" t-inherit="web.NavBar.AppsMenu.Sidebar" t-inherit-mode="extension">
         <xpath expr="//button[hasclass('o_sidebar_close')]" position="before">
             <button t-if="this.entraBrandedHomeEnabled" type="button"
@@ -25,7 +41,9 @@
                         <div class="o_erpforge_branded_home_logo">
                             <img t-att-src="this.state.data.logo" t-att-alt="this.state.data.name or 'Logo'"/>
                         </div>
-                        <h1 t-if="this.state.data.name" dir="auto" t-out="this.state.data.name"/>
+                        <h1 dir="auto" t-out="this.state.data.title"/>
+                        <p t-if="this.state.data.name" class="o_erpforge_branded_home_company" dir="auto"
+                           t-out="this.state.data.name"/>
                         <p dir="auto" t-out="this.state.data.subtitle"/>
                     </t>
                 </header>
@@ -52,6 +70,16 @@
                     </ul>
                     <p t-else="" class="o_erpforge_branded_home_empty">No apps are available for your account.</p>
                 </t>
+                <footer t-if="this.state.data and this.state.data.enabled"
+                        class="o_erpforge_branded_home_footer" dir="auto">
+                    <t t-out="this.state.data.footer.before"/><a
+                        t-if="this.state.data.footer.link"
+                        t-att-href="this.state.data.footer.url"
+                        t-out="this.state.data.footer.link"
+                        target="_blank"
+                        rel="noopener noreferrer"/><t
+                        t-out="this.state.data.footer.after"/>
+                </footer>
             </main>
         </div>
     </t>

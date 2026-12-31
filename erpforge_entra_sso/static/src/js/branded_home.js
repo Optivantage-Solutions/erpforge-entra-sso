@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Component, onMounted, onWillStart, proxy, useProps } from "@odoo/owl";
+import { Component, onMounted, onWillStart, onWillUnmount, proxy, useProps } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { patch } from "@web/core/utils/patch";
@@ -11,6 +11,15 @@ import { NavBar } from "@web/webclient/navbar/navbar";
 
 const home = session.erpforge_branded_home || null;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
+const homeVisibility = { active: false };
+const homeListeners = new Set();
+
+function setHomeVisible(active) {
+    homeVisibility.active = active;
+    for (const listener of homeListeners) {
+        listener();
+    }
+}
 
 export class BrandedHome extends Component {
     static template = "erpforge_entra_sso.BrandedHome";
@@ -22,9 +31,17 @@ export class BrandedHome extends Component {
         this.actionService = useService("action");
         this.state = proxy({ data: null, failed: false });
         onWillStart(() => this.load());
+        let visible = false;
         onMounted(() => {
+            visible = true;
+            setHomeVisible(true);
             if (this.state.data && !this.state.data.enabled) {
                 this.openDefaultApp();
+            }
+        });
+        onWillUnmount(() => {
+            if (visible) {
+                setHomeVisible(false);
             }
         });
     }
@@ -75,8 +92,34 @@ export class BrandedHome extends Component {
 registry.category("actions").add("erpforge_entra_sso.branded_home", BrandedHome);
 
 patch(NavBar.prototype, {
+    setup() {
+        super.setup(...arguments);
+        this.entraHomeState = proxy({ active: homeVisibility.active });
+        const listener = () => {
+            this.entraHomeState.active = homeVisibility.active;
+        };
+        homeListeners.add(listener);
+        onWillUnmount(() => homeListeners.delete(listener));
+        if (home && home.legacy_action_id) {
+            // Let the earlier module render its app menu; this module supplies
+            // the back button inside apps.
+            Object.defineProperty(this, "optivantageShowBackHome", {
+                configurable: true,
+                get: () => false,
+            });
+        }
+    },
+    get currentApp() {
+        if (home && this.entraHomeState?.active) {
+            return false;
+        }
+        return super.currentApp;
+    },
     get entraBrandedHomeEnabled() {
         return Boolean(home);
+    },
+    get entraShowBackHome() {
+        return Boolean(home) && !(this.entraHomeState?.active ?? homeVisibility.active);
     },
     async entraOpenBrandedHome() {
         if (!home) {

@@ -1,15 +1,48 @@
 # SPDX-License-Identifier: Apache-2.0
 """Standard branded home screen for internal users."""
 
+import re
+
 from odoo import _, api, fields, models
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.http import request
 
-from ..lib.branding import DEFAULT_BRAND_COLOR, _clean, normalize_hex_color
+from ..lib.branding import (
+    DEFAULT_BRAND_COLOR,
+    _clean,
+    normalize_hex_color,
+    safe_homepage_url,
+)
 
 HOME_ACTION = "erpforge_entra_sso.action_branded_home"
 LEGACY_HOME_ACTION = "optivantage_home.action_home"
 LEGACY_HOME_TAG = "optivantage_home.home"
+DEFAULT_HOME_TITLE = "Welcome, {first_name}"
+DEFAULT_HOME_SUBTITLE = "Your {name} workspace is ready. Choose an app to get started."
+DEFAULT_HOSTING_PROVIDER = "Optivantage Solutions"
+DEFAULT_HOSTING_URL = "https://optivantagesolutions.com"
+HOSTING_FOOTER = "Hosted and managed by {provider}"
+LEGACY_SETTINGS_MIGRATED = "erpforge_entra_sso.legacy_home_text_migrated"
+LEGACY_TEXT = {
+    "welcome_title": ("entra_home_greeting", DEFAULT_HOME_TITLE),
+    "welcome_subtitle": (
+        "entra_home_subtitle",
+        "Your {company} workspace is ready. Pick an app below to get started.",
+    ),
+    "managed_by_text": (
+        "entra_home_hosting_text",
+        HOSTING_FOOTER.replace("{provider}", DEFAULT_HOSTING_PROVIDER),
+    ),
+}
+
+
+def fill_home_text(template, values):
+    """Replace known placeholders once, keeping all other text literal."""
+    return re.sub(
+        r"\{(first_name|name|company)\}",
+        lambda match: values.get(match.group(1), match.group(0)),
+        template,
+    )
 
 
 def legacy_home_action(env):
@@ -76,6 +109,25 @@ class ResUsers(models.Model):
             if users:
                 legacy = legacy_home_action(self.env)
                 users.write({"action_id": legacy.id if legacy else False})
+
+    @api.model
+    def _entra_migrate_legacy_home_text(self):
+        """Keep customized text from the earlier home module before it is uninstalled."""
+        env = self.env(su=True)
+        if not legacy_home_action(env):
+            return
+        company = main_company(env)
+        params = env["ir.config_parameter"].sudo()
+        if not company or params.get_str(LEGACY_SETTINGS_MIGRATED):
+            return
+        values = {}
+        for key, (field, default) in LEGACY_TEXT.items():
+            old = _clean(params.get_str("optivantage_home." + key))
+            if old and old != default and not _clean(company[field]):
+                values[field] = old
+        if values:
+            company.write(values)
+        params.set_str(LEGACY_SETTINGS_MIGRATED, "1")
 
     @api.model
     def _entra_remove_obsolete_welcome_banner(self):
@@ -172,14 +224,37 @@ class ResUsers(models.Model):
                 }
             )
         name = _clean(company.entra_login_display_name) or _clean(company.name)
-        subtitle = (
-            f"Your {name} workspace is ready. Choose an app to get started."
-            if name
-            else "Your workspace is ready. Choose an app to get started."
+        first_name = next(iter(_clean(self.env.user.name).split()), "")
+        values = {"first_name": first_name, "name": name, "company": name}
+        title_template = _clean(company.entra_home_greeting) or DEFAULT_HOME_TITLE
+        if first_name or "{first_name}" not in title_template:
+            title = " ".join(fill_home_text(title_template, values).split())
+        else:
+            title = "Welcome"
+        subtitle_template = _clean(company.entra_home_subtitle)
+        if subtitle_template:
+            subtitle = fill_home_text(subtitle_template, values)
+        elif name:
+            subtitle = fill_home_text(DEFAULT_HOME_SUBTITLE, values)
+        else:
+            subtitle = "Your workspace is ready. Choose an app to get started."
+
+        provider = _clean(company.entra_home_hosting_provider) or DEFAULT_HOSTING_PROVIDER
+        footer_url = (
+            safe_homepage_url(company.entra_home_hosting_url) or DEFAULT_HOSTING_URL
         )
+        custom_footer = _clean(company.entra_home_hosting_text)
+        if custom_footer:
+            footer = fill_home_text(custom_footer, values)
+            before, link, after = footer.partition(provider)
+        else:
+            before, after = HOSTING_FOOTER.split("{provider}")
+            link = provider
         return {
             "enabled": True,
             "name": name,
+            "title": title,
+            "footer": {"before": before, "link": link, "after": after, "url": footer_url},
             "subtitle": subtitle,
             "color": normalize_hex_color(company.entra_login_brand_color) or DEFAULT_BRAND_COLOR,
             "logo": "/erpforge_entra_sso/home/logo",
@@ -189,6 +264,44 @@ class ResUsers(models.Model):
 
 class ResCompany(models.Model):
     _inherit = "res.company"
+
+    entra_home_greeting = fields.Char(
+        string="Home welcome",
+        translate=True,
+        groups="base.group_system",
+        help="Leave empty to show 'Welcome, {first_name}'. {first_name} is replaced by the user's first name.",
+    )
+    entra_home_subtitle = fields.Char(
+        string="Home description",
+        translate=True,
+        groups="base.group_system",
+        help="Leave empty to use the standard description. {name} is replaced by the display name.",
+    )
+    entra_home_hosting_provider = fields.Char(
+        string="Hosting provider",
+        groups="base.group_system",
+        help="Shown on the branded home as 'Hosted and managed by' followed by this name.",
+    )
+    entra_home_hosting_url = fields.Char(
+        string="Hosting provider URL",
+        groups="base.group_system",
+        help="Website linked from the hosting provider name.",
+    )
+    entra_home_hosting_text = fields.Char(
+        string="Custom home footer",
+        translate=True,
+        groups="base.group_system",
+        help="Optional full footer text. Leave empty to use the standard hosting footer.",
+    )
+
+    @api.constrains("entra_home_hosting_url")
+    def _check_entra_home_hosting_url(self):
+        for company in self:
+            value = _clean(company.entra_home_hosting_url)
+            if value and not safe_homepage_url(value):
+                raise ValidationError(
+                    _("Hosting provider URL must be a web address such as https://example.com.")
+                )
 
     entra_branded_home = fields.Boolean(
         string="Use branded home",
@@ -215,6 +328,34 @@ class ResCompany(models.Model):
         return result
 
 
+class IrModuleModule(models.Model):
+    _inherit = "ir.module.module"
+
+    def button_uninstall(self):
+        result = super().button_uninstall()
+        names = set(
+            self.sudo()
+            .search([("state", "=", "to remove")])
+            .mapped("name")
+        )
+        if "optivantage_home" in names and "erpforge_entra_sso" not in names:
+            env = self.env(su=True)
+            installed = env["ir.module.module"].search_count([
+                ("name", "=", "erpforge_entra_sso"),
+                ("state", "in", ("installed", "to upgrade")),
+            ])
+            legacy = legacy_home_action(env)
+            if installed and legacy:
+                env["res.users"]._entra_migrate_legacy_home_text()
+                if branded_home_enabled(env):
+                    users = env["res.users"].with_context(active_test=False).search([
+                        ("action_id", "=", legacy.id),
+                    ])
+                    if users:
+                        users.write({"action_id": env.ref(HOME_ACTION).id})
+        return result
+
+
 class ResConfigSettings(models.TransientModel):
     _inherit = "res.config.settings"
 
@@ -223,4 +364,22 @@ class ResConfigSettings(models.TransientModel):
         related="company_id.entra_branded_home",
         readonly=False,
         groups="base.group_system",
+    )
+
+    entra_home_greeting = fields.Char(
+        related="company_id.entra_home_greeting", readonly=False, groups="base.group_system"
+    )
+    entra_home_subtitle = fields.Char(
+        related="company_id.entra_home_subtitle", readonly=False, groups="base.group_system"
+    )
+    entra_home_hosting_provider = fields.Char(
+        related="company_id.entra_home_hosting_provider",
+        readonly=False,
+        groups="base.group_system",
+    )
+    entra_home_hosting_url = fields.Char(
+        related="company_id.entra_home_hosting_url", readonly=False, groups="base.group_system"
+    )
+    entra_home_hosting_text = fields.Char(
+        related="company_id.entra_home_hosting_text", readonly=False, groups="base.group_system"
     )
