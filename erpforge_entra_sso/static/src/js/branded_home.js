@@ -4,7 +4,7 @@ import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { patch } from "@web/core/utils/patch";
 import { session } from "@web/session";
-import { standardActionServiceProps } from "@web/webclient/actions/action_plugin";
+import { ActionPlugin, standardActionServiceProps } from "@web/webclient/actions/action_plugin";
 import { NavBar } from "@web/webclient/navbar/navbar";
 
 const home = session.erpforge_branded_home || null;
@@ -85,14 +85,35 @@ patch(NavBar.prototype, {
     },
 });
 
-// Redirect the earlier home module's back arrow while this feature is enabled.
-patch(NavBar.prototype, {
-    optivantageBackToHome(...args) {
-        if (home) {
-            return this.entraOpenBrandedHome();
-        }
-        if (typeof super.optivantageBackToHome === "function") {
-            return super.optivantageBackToHome(...args);
-        }
-    },
-});
+// Redirect the earlier home page while this feature is enabled.
+// Intercepting actions works regardless of the order in which the modules load.
+if (home && home.legacy_action_id) {
+    patch(ActionPlugin.prototype, {
+        setup() {
+            super.setup(...arguments);
+            const doAction = this.doAction;
+            this.doAction = (actionRequest, options = {}) => {
+                const isLegacy =
+                    actionRequest === home.legacy_action_id ||
+                    actionRequest === "optivantage_home.action_home" ||
+                    actionRequest === "optivantage_home.home" ||
+                    (Boolean(home.legacy_path) && actionRequest === home.legacy_path) ||
+                    (actionRequest &&
+                        typeof actionRequest === "object" &&
+                        actionRequest.type === "ir.actions.client" &&
+                        actionRequest.id === home.legacy_action_id);
+                if (!isLegacy) {
+                    return doAction(actionRequest, options);
+                }
+                const redirectOptions = {
+                    ...options,
+                    clearBreadcrumbs: true,
+                    onActionReady: undefined,
+                };
+                delete redirectOptions.newStack;
+                delete redirectOptions.index;
+                return doAction(home.action_id, redirectOptions);
+            };
+        },
+    });
+}

@@ -7,6 +7,9 @@ import ast
 import copy
 import html
 import importlib
+import json
+import shutil
+import subprocess
 import sys
 import types
 import xml.etree.ElementTree as ET
@@ -550,3 +553,62 @@ def test_no_sign_in_template_appends_a_possessive_to_the_name():
             if "branding['display_name']" in expression:
                 tail = (node.tail or "").lstrip()
                 assert not tail.startswith(("'", "’")), path
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+@pytest.mark.parametrize("state", ["enabled", "disabled", "no_legacy"])
+def test_earlier_home_actions_redirect_independently_of_module_order(state):
+    source = (ADDON_ROOT / "static/src/js/branded_home.js").read_text()
+    redirect = source[source.index("// Redirect the earlier home page"):]
+    sessions = {
+        "enabled": {"action_id": 90, "legacy_action_id": 93, "legacy_path": "home"},
+        "disabled": None,
+        "no_legacy": {"action_id": 90},
+    }
+    runner = """const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const data = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+function patch(object, extension) {
+  for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(extension))) {
+    const original = Object.getOwnPropertyDescriptor(object, key);
+    const skeleton = Object.create(Object.getPrototypeOf(object));
+    if (original) Object.defineProperty(skeleton, key, original);
+    Object.setPrototypeOf(extension, skeleton);
+    Object.defineProperty(object, key, descriptor);
+  }
+}
+let setups = 0;
+class ActionPlugin {
+  setup() {
+    setups++;
+    this.doAction = (action, options) => ({ action, options });
+  }
+}
+const home = data.home;
+vm.runInNewContext(data.source, { home, patch, ActionPlugin, Boolean });
+const plugin = new ActionPlugin();
+plugin.setup();
+assert.equal(setups, 1);
+for (const request of [
+  93, "optivantage_home.action_home", "optivantage_home.home", "home",
+  { type: "ir.actions.client", id: 93 },
+]) {
+  const options = { clearBreadcrumbs: true, onActionReady() {}, newStack: [] };
+  const result = plugin.doAction(request, options);
+  assert.equal(result.action, data.enabled ? 90 : request);
+}
+const other = { clearBreadcrumbs: false };
+assert.equal(plugin.doAction(10, other).action, 10);
+assert.equal(plugin.doAction(10, other).options, other);
+const windowAction = { type: "ir.actions.act_window", id: 93 };
+assert.equal(plugin.doAction(windowAction).action, windowAction);
+"""
+    result = subprocess.run(
+        ["node", "-e", runner],
+        input=json.dumps(
+            {"source": redirect, "home": sessions[state], "enabled": state == "enabled"}
+        ),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr

@@ -4,6 +4,8 @@
 from odoo import models
 from odoo.http import request
 
+from .branded_home import legacy_home_action
+
 
 class IrHttp(models.AbstractModel):
     _inherit = "ir.http"
@@ -21,5 +23,10 @@ class IrHttp(models.AbstractModel):
                 "erpforge_entra_sso.action_branded_home", raise_if_not_found=False
             )
             if company and action and company.sudo().entra_branded_home:
-                info["erpforge_branded_home"] = {"action_id": action.id}
+                branded_home = {"action_id": action.id}
+                legacy = legacy_home_action(self.env)
+                if legacy:
+                    branded_home["legacy_action_id"] = legacy.id
+                    branded_home["legacy_path"] = legacy.path or ""
+                info["erpforge_branded_home"] = branded_home
         return info
