@@ -14,6 +14,9 @@ ENV_SSO_ONLY = "ERPFORGE_ENTRA_SSO_ONLY"
 ENV_BASE_URL = "ERPFORGE_ENTRA_BASE_URL"
 ENV_BREAK_GLASS_DISABLE = "ERPFORGE_ENTRA_BREAK_GLASS_DISABLE"
 ENV_PROMPT = "ERPFORGE_ENTRA_PROMPT"
+ENV_ENVIRONMENT_LABEL = "ERPFORGE_ENVIRONMENT_LABEL"
+ENV_ENVIRONMENT_BANNER = "ERPFORGE_ENVIRONMENT_BANNER"
+ENV_BLOCK_OUTGOING_MAIL = "ERPFORGE_BLOCK_OUTGOING_MAIL"
 
 TENANT_ID_PARAM = "erpforge_entra_sso.tenant_id"
 CLIENT_ID_PARAM = "erpforge_entra_sso.client_id"
@@ -28,6 +31,10 @@ STRICT_BEFORE_BREAK_GLASS_PARAM = "erpforge_entra_sso.strict_before_break_glass"
 DEFAULT_PROMPT = "select_account"
 ALLOWED_PROMPTS = frozenset({"select_account", "login", "consent", "none"})
 WEB_BASE_URL_PARAM = "web.base.url"
+ENVIRONMENT_LABEL_PARAM = "erpforge_entra_sso.environment_label"
+ENVIRONMENT_BANNER_PARAM = "erpforge_entra_sso.environment_banner"
+BLOCK_OUTGOING_MAIL_PARAM = "erpforge_entra_sso.block_outgoing_mail"
+DATABASE_NEUTRALIZED_PARAM = "database.is_neutralized"
 
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 _FALSY = frozenset({"0", "false", "no", "off", ""})
@@ -219,3 +226,88 @@ def login_in_allowlist(login: str | None, allowlist: frozenset[str]) -> bool:
     if not login or not allowlist:
         return False
     return str(login).strip().casefold() in allowlist
+
+
+def is_outgoing_mail_blocked(
+    *,
+    env: Mapping[str, str] | None = None,
+    get_param: Callable[[str, str], str] | None = None,
+) -> bool:
+    """Return True when outgoing SMTP mail must be blocked at the code level.
+
+    Env var ERPFORGE_BLOCK_OUTGOING_MAIL takes precedence, then system
+    parameter erpforge_entra_sso.block_outgoing_mail, then Odoo's
+    database.is_neutralized flag (fail-closed for neutralized copies).
+    """
+    source_env = os.environ if env is None else env
+
+    def _param(key: str, default: str = "") -> str:
+        if get_param is None:
+            return default
+        val = get_param(key, default)
+        return "" if val is None else str(val)
+
+    raw_env = source_env.get(ENV_BLOCK_OUTGOING_MAIL)
+    if raw_env is not None and raw_env.strip() != "":
+        return parse_bool(raw_env, default=False)
+    raw_param = _param(BLOCK_OUTGOING_MAIL_PARAM, "")
+    if raw_param.strip() != "":
+        return parse_bool(raw_param, default=False)
+    return parse_bool(_param(DATABASE_NEUTRALIZED_PARAM, "false"), default=False)
+
+
+def resolve_environment_banner(
+    *,
+    display_name: str = "",
+    env: Mapping[str, str] | None = None,
+    get_param: Callable[[str, str], str] | None = None,
+) -> dict[str, str | bool]:
+    """Resolve reusable, config-driven non-production ribbon and label settings.
+
+    Returns {"active": False, "label": "", "banner_text": "", "is_neutralized": False}
+    on live production databases where no environment label or neutralization is set.
+    """
+    source_env = os.environ if env is None else env
+
+    def _param(key: str, default: str = "") -> str:
+        if get_param is None:
+            return default
+        val = get_param(key, default)
+        return "" if val is None else str(val)
+
+    is_neutralized = parse_bool(_param(DATABASE_NEUTRALIZED_PARAM, "false"), default=False)
+    raw_label = (
+        source_env.get(ENV_ENVIRONMENT_LABEL)
+        or _param(ENVIRONMENT_LABEL_PARAM, "")
+    ).strip()
+    if not raw_label and is_neutralized:
+        raw_label = "Staging"
+    if not raw_label:
+        return {
+            "active": False,
+            "label": "",
+            "banner_text": "",
+            "is_neutralized": is_neutralized,
+        }
+
+    custom_banner = (
+        source_env.get(ENV_ENVIRONMENT_BANNER)
+        or _param(ENVIRONMENT_BANNER_PARAM, "")
+    ).strip()
+    if custom_banner:
+        banner_text = custom_banner
+    else:
+        target = f" OF {display_name.strip().upper()}" if display_name and display_name.strip() else ""
+        mail_note = (
+            " — OUTGOING MAIL BLOCKED"
+            if is_outgoing_mail_blocked(env=source_env, get_param=get_param)
+            else ""
+        )
+        banner_text = f"{raw_label.upper()} — TEST COPY{target} — NOT LIVE{mail_note}"
+
+    return {
+        "active": True,
+        "label": raw_label,
+        "banner_text": banner_text,
+        "is_neutralized": is_neutralized,
+    }

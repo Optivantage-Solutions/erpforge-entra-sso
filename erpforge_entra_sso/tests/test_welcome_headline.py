@@ -16,6 +16,7 @@ if str(ADDON_ROOT) not in sys.path:
     sys.path.insert(0, str(ADDON_ROOT))
 
 import lib.branding
+import lib.config
 
 
 @pytest.fixture
@@ -50,6 +51,7 @@ def model(monkeypatch):
         "_headline_test_addon.models": models,
         "_headline_test_addon.lib": package_lib,
         "_headline_test_addon.lib.branding": lib.branding,
+        "_headline_test_addon.lib.config": lib.config,
     }.items():
         monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.delitem(sys.modules, "_headline_test_addon.models.res_company", raising=False)
