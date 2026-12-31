@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """CLI/SSM break-glass recovery helper for ErpForge Entra ID SSO.
 
+enable also turns off erpforge_entra_sso.sso_only_strict.
+disable turns off break-glass; re-enable strict mode separately after recovery.
+
 Run inside the Odoo container via AWS SSM / docker exec:
   docker compose exec -T erp python3 \
     /mnt/extra-addons/erpforge_entra_sso/scripts/break_glass.py enable --db erp --reason IdP
